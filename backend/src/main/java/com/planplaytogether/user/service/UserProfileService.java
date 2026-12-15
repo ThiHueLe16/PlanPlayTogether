@@ -1,5 +1,7 @@
 package com.planplaytogether.user.service;
 
+import com.planplaytogether.media.MediaKind;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.common.error.ConstraintViolations;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
@@ -9,6 +11,7 @@ import com.planplaytogether.user.domain.User;
 import com.planplaytogether.user.repository.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -23,7 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>handle and displayName can be changed but not cleared (they make the profile complete);</li>
  *   <li>bio and paymentNote are trimmed; blank or {@code null} clears them;</li>
  *   <li>text rules (code-point lengths, no control/format characters) come from {@link TextInput};</li>
- *   <li>avatarMediaId can only be cleared until the media module exists.</li>
+ *   <li>avatarMediaId: a READY {@code AVATAR} upload of the user, or {@code null} to remove the avatar; the
+ *       previous avatar file is deleted.</li>
  * </ul>
  * Handle uniqueness: a pre-check gives the normal answer; the unique index catches the race between two users
  * claiming the same handle at once, and both paths answer {@code 409 HANDLE_TAKEN}.
@@ -39,19 +43,21 @@ public class UserProfileService {
     private final UserRepository users;
     private final HandleNormalizer handles;
     private final UserAccountService accounts;
+    private final MediaLibrary media;
     private final Clock clock;
 
     public UserProfileService(UserRepository users, HandleNormalizer handles, UserAccountService accounts,
-            Clock clock) {
+            MediaLibrary media, Clock clock) {
         this.users = users;
         this.handles = handles;
         this.accounts = accounts;
+        this.media = media;
         this.clock = clock;
     }
 
     @Transactional
     public UserProfile update(UUID userId, ProfileChanges changes) {
-        User user = users.findById(userId)
+        User user = users.findForUpdate(userId)
                 .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND, "This user does not exist."));
         Instant now = clock.instant();
 
@@ -84,12 +90,15 @@ public class UserProfileService {
                 user.changePaymentNote(paymentNote, now);
             }
         }
+        UUID replacedAvatar = null;
         if (changes.avatarMediaId() != null) {
-            if (changes.avatarMediaId().isPresent()) {
-                throw DomainException.invalidField("avatarMediaId", "avatar upload is not available yet");
-            }
-            if (user.getAvatarMediaId() != null) {
-                user.clearAvatar(now);
+            UUID avatar = changes.avatarMediaId().orElse(null);
+            if (!Objects.equals(avatar, user.getAvatarMediaId())) {
+                if (avatar != null) {
+                    media.attach(avatar, userId, MediaKind.AVATAR, null, "avatarMediaId");
+                }
+                replacedAvatar = user.getAvatarMediaId();
+                user.changeAvatar(avatar, now);
             }
         }
 
@@ -100,6 +109,9 @@ public class UserProfileService {
                 throw handleTaken(user.getHandle());
             }
             throw ex;
+        }
+        if (replacedAvatar != null) {
+            media.release(List.of(replacedAvatar));   // after the flush: nothing references it any more
         }
         return accounts.profileOf(userId);
     }

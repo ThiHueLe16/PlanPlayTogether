@@ -72,8 +72,9 @@ public class User {
         this.updatedAt = now;
     }
 
-    public void clearAvatar(Instant now) {
-        this.avatarMediaId = null;
+    /** {@code null} removes the avatar. */
+    public void changeAvatar(UUID avatarMediaId, Instant now) {
+        this.avatarMediaId = avatarMediaId;
         this.updatedAt = now;
     }
 

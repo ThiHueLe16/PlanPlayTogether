@@ -8,6 +8,8 @@ import com.planplaytogether.expense.repository.ExpenseSplitRepository;
 import com.planplaytogether.expense.repository.SplitRow;
 import com.planplaytogether.expense.repository.SplitStats;
 import com.planplaytogether.itinerary.ItineraryEvents;
+import com.planplaytogether.media.MediaLibrary;
+import com.planplaytogether.media.MediaUrls;
 import com.planplaytogether.plan.PlanMembershipQuery;
 import com.planplaytogether.user.UserAccounts;
 import com.planplaytogether.user.UserSummary;
@@ -32,14 +34,16 @@ public class ExpenseViewAssembler {
     private final ItineraryEvents events;
     private final PlanMembershipQuery memberships;
     private final UserAccounts users;
+    private final MediaLibrary media;
 
     public ExpenseViewAssembler(ExpenseRepository expenses, ExpenseSplitRepository splits, ItineraryEvents events,
-            PlanMembershipQuery memberships, UserAccounts users) {
+            PlanMembershipQuery memberships, UserAccounts users, MediaLibrary media) {
         this.expenses = expenses;
         this.splits = splits;
         this.events = events;
         this.memberships = memberships;
         this.users = users;
+        this.media = media;
     }
 
     public List<ExpenseSummaryView> summaries(UUID planId, UUID me, List<ExpenseRow> rows) {
@@ -70,8 +74,10 @@ public class ExpenseViewAssembler {
                 .map(split -> new SplitView(people.of(split.userId()), Money.of(split.shareMinor(), row.currency()),
                         split.sharesWeight()))
                 .toList();
+        MediaUrls receipt = row.receiptMediaId() == null ? null
+                : media.urlsOf(List.of(row.receiptMediaId())).get(row.receiptMediaId());
         return new ExpenseDetailView(summary(row, new SplitStats(rows.size(), mine), titles, people), row.splitType(),
-                splitViews, people.of(row.createdBy()));
+                splitViews, row.receiptMediaId(), receipt == null ? null : receipt.url(), people.of(row.createdBy()));
     }
 
     private static ExpenseSummaryView summary(ExpenseRow row, SplitStats stats, Map<UUID, String> eventTitles,

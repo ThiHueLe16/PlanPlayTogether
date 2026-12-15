@@ -133,10 +133,8 @@ class ExpenseControllerIT extends ExpenseApiTestSupport {
                  "participants":[{"userId":"%s","shares":2}]}""".formatted(owner.id(), owner.id())),
                 400, "VALIDATION_FAILED");
         expectFieldError(createExpense(owner, planId, equalJson(" ", owner, 1000, owner)), "title");
-        expectFieldError(createExpense(owner, planId, """
-                {"title":"Taxi","paidBy":"%s","original":{"amountMinor":1000,"currency":"EUR"},"splitType":"EQUAL",
-                 "participants":[{"userId":"%s"}],"receiptMediaId":"%s"}
-                """.formatted(owner.id(), owner.id(), UUID.randomUUID())), "receiptMediaId");
+        expectError(createExpense(owner, planId, withReceipt(equalJson("Taxi", owner, 1000, owner),
+                UUID.randomUUID())), 404, "MEDIA_NOT_FOUND");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM expenses WHERE plan_id = ?", Long.class, planId))
                 .isZero();
     }
@@ -383,6 +381,61 @@ class ExpenseControllerIT extends ExpenseApiTestSupport {
             // Either the expense came first (b now owes: may not leave) or b left first (b may not be added).
             assertThat(statuses).isIn(List.of(201, 409), List.of(422, 204));
         }
+    }
+
+    @Test
+    void receiptsAreAttachedReplacedAndSigned() throws Exception {
+        TestUser owner = newUser();
+        TestUser b = newUser();
+        UUID planId = createPlan(owner);
+        join(owner, planId, b);
+        UUID first = upload(b, "RECEIPT");
+
+        expectError(createExpense(owner, planId, withReceipt(equalJson("Taxi", owner, 1000, owner, b), first)), 404,
+                "MEDIA_NOT_FOUND");   // someone else's upload
+        String body = createExpense(b, planId, withReceipt(equalJson("Taxi", b, 1000, owner, b), first))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.receiptUrl").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String url = "/api/v1/expenses/" + JsonPath.read(body, "$.id");
+        String firstKey = jdbc.queryForObject("SELECT object_key FROM media_objects WHERE id = ?", String.class, first);
+
+        UUID second = upload(b, "RECEIPT");
+        patchAs(b, url, withVersion(withReceipt(equalJson("Taxi", b, 1000, owner, b), second), 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiptUrl").isNotEmpty())
+                .andExpect(jsonPath("$.version").value(1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_deletions WHERE object_key = ?", Long.class,
+                firstKey)).isOne();
+
+        // Someone else editing the title echoes the receipt id from the detail: the receipt stays.
+        String detail = getAs(owner, url).andExpect(jsonPath("$.receiptMediaId").value(second.toString()))
+                .andReturn().getResponse().getContentAsString();
+        patchAs(owner, url, withVersion(withReceipt(equalJson("Cab", b, 1000, owner, b),
+                        UUID.fromString(JsonPath.read(detail, "$.receiptMediaId"))), 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Cab"))
+                .andExpect(jsonPath("$.receiptMediaId").value(second.toString()))
+                .andExpect(jsonPath("$.receiptUrl").isNotEmpty());
+
+        patchAs(b, url, withVersion(equalJson("Cab", b, 1000, owner, b), 2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receiptMediaId").doesNotExist())
+                .andExpect(jsonPath("$.receiptUrl").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_objects WHERE id = ?", Long.class, second))
+                .isZero();
+
+        // Deleting an expense releases its receipt (expenses cannot be restored).
+        UUID third = upload(b, "RECEIPT");
+        patchAs(b, url, withVersion(withReceipt(equalJson("Cab", b, 1000, owner, b), third), 3))
+                .andExpect(status().isOk());
+        deleteAs(b, url).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_objects WHERE id = ?", Long.class, third))
+                .isZero();
+    }
+
+    private static String withReceipt(String json, UUID mediaId) {
+        return json.replaceFirst("\\{", "{\"receiptMediaId\":\"" + mediaId + "\",");
     }
 
     private UUID createLinked(TestUser actor, UUID planId, UUID eventId, TestUser payer, TestUser... participants)

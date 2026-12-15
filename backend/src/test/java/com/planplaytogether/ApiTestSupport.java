@@ -1,5 +1,10 @@
 package com.planplaytogether;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Base64;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -53,6 +58,11 @@ public abstract class ApiTestSupport {
     @Autowired
     private AccessTokenService accessTokens;
 
+    protected static final HttpClient HTTP = HttpClient.newHttpClient();
+    /** A 1×1 transparent PNG. */
+    protected static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+
     protected record TestUser(UUID id, String token) {
     }
 
@@ -93,6 +103,28 @@ public abstract class ApiTestSupport {
     protected void join(TestUser owner, UUID planId, TestUser user) throws Exception {
         CreatedInvite invite = createInvite(owner, planId, null);
         postAs(user, "/api/v1/invites/" + invite.token() + "/accept", null).andExpect(status().isOk());
+    }
+
+    /** Requests an upload, PUTs {@code bytes} to the pre-signed URL; @return the PENDING media id. */
+    protected UUID uploadOnly(TestUser user, String kind, byte[] bytes) throws Exception {
+        String ticket = postAs(user, "/api/v1/media/uploads", """
+                {"kind":"%s","contentType":"image/png","sizeBytes":%d}""".formatted(kind, bytes.length))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        HttpResponse<String> put = HTTP.send(HttpRequest.newBuilder(URI.create(JsonPath.read(ticket, "$.uploadUrl")))
+                .header("Content-Type", "image/png")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(), HttpResponse.BodyHandlers.ofString());
+        if (put.statusCode() != 200) {
+            throw new IllegalStateException("upload failed: " + put.statusCode() + " " + put.body());
+        }
+        return UUID.fromString(JsonPath.read(ticket, "$.mediaId"));
+    }
+
+    /** A complete (READY) upload of {@code kind} by {@code user}. */
+    protected UUID upload(TestUser user, String kind) throws Exception {
+        UUID mediaId = uploadOnly(user, kind, PNG);
+        postAs(user, "/api/v1/media/" + mediaId + "/complete", null).andExpect(status().isOk());
+        return mediaId;
     }
 
     protected ResultActions getAs(TestUser user, String url) throws Exception {

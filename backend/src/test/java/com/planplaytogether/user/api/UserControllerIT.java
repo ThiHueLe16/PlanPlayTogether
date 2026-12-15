@@ -165,10 +165,13 @@ class UserControllerIT {
     }
 
     @Test
-    void avatarCanOnlyBeClearedUntilMediaExists() throws Exception {
+    void avatarCanBeClearedWhenThereIsNone() throws Exception {
         String token = newUser();
         patchMe(token, "{\"avatarMediaId\":null}").andExpect(status().isOk());
-        expectFieldError(patchMe(token, "{\"avatarMediaId\":\"" + UUID.randomUUID() + "\"}"), "avatarMediaId");
+        // Unknown ids: MediaControllerIT covers the attach rules.
+        patchMe(token, "{\"avatarMediaId\":\"" + UUID.randomUUID() + "\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MEDIA_NOT_FOUND"));
     }
 
     @Test

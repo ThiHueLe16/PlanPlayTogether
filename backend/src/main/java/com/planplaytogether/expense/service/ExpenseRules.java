@@ -34,10 +34,7 @@ final class ExpenseRules {
 
     static ExpenseDetails details(ExpenseInput input) {
         String title = TextInput.requiredLine(input.title(), "title", TITLE_MAX);
-        if (input.receiptMediaId() != null) {   // until the media module exists there is nothing to point at
-            throw DomainException.invalidField("receiptMediaId", "receipts are not supported yet");
-        }
-        return new ExpenseDetails(title, input.eventId(), null);
+        return new ExpenseDetails(title, input.eventId(), input.receiptMediaId());
     }
 
     static ExpenseTerms terms(ExpenseInput input, String planCurrency) {

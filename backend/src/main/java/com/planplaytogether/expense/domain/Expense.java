@@ -118,9 +118,17 @@ public class Expense {
         this.updatedAt = now;
     }
 
-    public void softDelete(Instant now) {
+    /**
+     * Expenses cannot be restored, so the receipt is dropped with it.
+     *
+     * @return the receipt media id to release (after flushing), or null
+     */
+    public UUID softDelete(Instant now) {
+        UUID receipt = receiptMediaId;
+        this.receiptMediaId = null;
         this.deletedAt = now;
         this.updatedAt = now;
+        return receipt;
     }
 
     private void assignTerms(ExpenseTerms terms) {

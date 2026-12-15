@@ -5,6 +5,7 @@ import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.itinerary.EventExpenseLinks;
 import com.planplaytogether.itinerary.EventExpenseOutcome;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.itinerary.domain.EventContent;
 import com.planplaytogether.itinerary.domain.EventSchedule;
 import com.planplaytogether.itinerary.domain.ItineraryEvent;
@@ -43,12 +44,14 @@ public class EventService {
     private final PlanMembershipQuery memberships;
     private final EventViewAssembler views;
     private final ObjectProvider<EventExpenseLinks> expenseLinks;
+    private final MediaLibrary media;
     private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
     public EventService(ItineraryEventRepository events, EventAttendeeRepository attendees, EventPhotoRepository photos,
             PlanAccessGuard access, PlanMembershipQuery memberships, EventViewAssembler views,
-            ObjectProvider<EventExpenseLinks> expenseLinks, ApplicationEventPublisher publisher, Clock clock) {
+            ObjectProvider<EventExpenseLinks> expenseLinks, MediaLibrary media, ApplicationEventPublisher publisher,
+            Clock clock) {
         this.events = events;
         this.attendees = attendees;
         this.photos = photos;
@@ -56,6 +59,7 @@ public class EventService {
         this.memberships = memberships;
         this.views = views;
         this.expenseLinks = expenseLinks;
+        this.media = media;
         this.publisher = publisher;
         this.clock = clock;
     }
@@ -173,8 +177,9 @@ public class EventService {
         EventExpenseOutcome expenses = links == null ? EventExpenseOutcome.NONE
                 : links.releaseExpenses(planId, eventId, userId, deleteExpenses);
         List<UUID> photoMediaIds = photos.deleteForEvent(eventId);
+        media.release(photoMediaIds);
         event.softDelete(clock.instant());
-        publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId, photoMediaIds));
+        publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId));
         return new EventDeletionView(expenses.moved(), expenses.deleted(), photoMediaIds.size());
     }
 

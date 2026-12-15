@@ -12,7 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.planplaytogether.plan.PlanMediaKeys;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanPurgedEvent;
 import com.planplaytogether.plan.repository.DuePlan;
 import com.planplaytogether.plan.repository.PlanPurgeRepository;
@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
@@ -41,8 +40,7 @@ class PlanPurgeServiceTest {
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
 
-    @SuppressWarnings("unchecked")
-    private final ObjectProvider<PlanMediaKeys> noMediaModule = mock(ObjectProvider.class);
+    private final MediaLibrary media = mock(MediaLibrary.class);
 
     @Test
     void aFailingPlanIsSkippedAndTheNextOneIsStillPurged() {
@@ -65,8 +63,8 @@ class PlanPurgeServiceTest {
 
         assertThat(purged).isEqualTo(1);
         verify(repository).hardDelete(fine, NOW);
-        verify(events).publishEvent(new PlanPurgedEvent(fine.id(), List.of()));
-        verify(events, never()).publishEvent(new PlanPurgedEvent(broken.id(), List.of()));
+        verify(events).publishEvent(new PlanPurgedEvent(fine.id()));
+        verify(events, never()).publishEvent(new PlanPurgedEvent(broken.id()));
         assertThat(skipsSeen.getLast()).containsExactly(broken.id());
         verify(repository).deleteTombstonesPurgedBefore(NOW.minus(Duration.ofDays(90)));
     }
@@ -99,7 +97,7 @@ class PlanPurgeServiceTest {
 
     private PlanPurgeService service(int batchSize) {
         when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
-        return new PlanPurgeService(repository, noMediaModule, events, transactions,
+        return new PlanPurgeService(repository, media, events, transactions,
                 new PlanProperties(Duration.ofDays(30), "https://ppt.app/i", batchSize, Duration.ofDays(90)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

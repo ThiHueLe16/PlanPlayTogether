@@ -55,7 +55,7 @@ class PlanPurgeIT extends ApiTestSupport {
         assertThat(count("users", "id", owner.id())).isOne();
         assertThat(count("users", "id", member.id())).isOne();
         assertThat(count("plan_tombstones", "plan_id", planId)).isOne();
-        assertThat(events.stream(PlanPurgedEvent.class)).contains(new PlanPurgedEvent(planId, List.of()));
+        assertThat(events.stream(PlanPurgedEvent.class)).contains(new PlanPurgedEvent(planId));
 
         expectError(postAs(owner, "/api/v1/plans/" + planId + "/restore", null), 410, "PLAN_PURGED");
         expectError(postAs(member, "/api/v1/plans/" + planId + "/restore", null), 404, "PLAN_NOT_FOUND");

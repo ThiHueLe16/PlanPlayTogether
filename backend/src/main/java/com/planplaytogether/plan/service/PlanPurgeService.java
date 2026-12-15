@@ -1,20 +1,18 @@
 package com.planplaytogether.plan.service;
 
-import com.planplaytogether.plan.PlanMediaKeys;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanPurgedEvent;
 import com.planplaytogether.plan.repository.DuePlan;
 import com.planplaytogether.plan.repository.PlanPurgeRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Hard-deletes plans whose restore window has ended, one transaction per plan: lock it ({@code SKIP LOCKED}),
- * collect its S3 keys ({@link PlanMediaKeys}), write a tombstone, {@code SET CONSTRAINTS ALL DEFERRED} +
+ * queue its media files for deletion ({@link MediaLibrary#releasePlanMedia}, which reads
+ * {@code media_objects.plan_id} before the cascade removes the rows), write a tombstone, {@code SET CONSTRAINTS ALL DEFERRED} +
  * {@code DELETE FROM plans} (children cascade), {@code SET CONSTRAINTS ALL IMMEDIATE} (deferred FK checks fail
  * here, not at commit), publish {@link PlanPurgedEvent}. A plan that fails is logged and skipped for the rest of the
  * run, so it cannot block the others. Then drops tombstones past their retention.
@@ -34,17 +33,17 @@ public class PlanPurgeService {
     private static final Logger log = LoggerFactory.getLogger(PlanPurgeService.class);
 
     private final PlanPurgeRepository purges;
-    private final ObjectProvider<PlanMediaKeys> mediaKeys;
+    private final MediaLibrary media;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate transaction;
     private final PlanProperties properties;
     private final Clock clock;
 
-    public PlanPurgeService(PlanPurgeRepository purges, ObjectProvider<PlanMediaKeys> mediaKeys,
+    public PlanPurgeService(PlanPurgeRepository purges, MediaLibrary media,
             ApplicationEventPublisher events, PlatformTransactionManager transactionManager,
             PlanProperties properties, Clock clock) {
         this.purges = purges;
-        this.mediaKeys = mediaKeys;
+        this.media = media;
         this.events = events;
         this.transaction = new TransactionTemplate(transactionManager);
         // each plan in its own transaction, even if a caller has one open (one failure must not doom the others)
@@ -93,10 +92,9 @@ public class PlanPurgeService {
         }
         UUID planId = due.get().id();
         locked.set(planId);
-        PlanMediaKeys source = mediaKeys.getIfAvailable();
-        List<String> objectKeys = source == null ? List.of() : List.copyOf(source.objectKeysOf(planId));
+        media.releasePlanMedia(planId);
         purges.hardDelete(due.get(), now);
-        events.publishEvent(new PlanPurgedEvent(planId, objectKeys));
+        events.publishEvent(new PlanPurgedEvent(planId));
         return due;
     }
 }

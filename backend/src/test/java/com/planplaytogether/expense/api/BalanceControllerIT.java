@@ -135,8 +135,9 @@ class BalanceControllerIT extends ExpenseApiTestSupport {
     private UUID settlement(UUID planId, TestUser from, TestUser to, long amountMinor, String status) {
         UUID mediaId = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO media_objects (id, owner_id, plan_id, kind, object_key, content_type, size_bytes, status)
-                VALUES (?, ?, ?, 'PROOF', ?, 'image/png', 1, 'READY')""",
+                INSERT INTO media_objects (id, owner_id, plan_id, kind, object_key, content_type, size_bytes, status,
+                                           attached_at)
+                VALUES (?, ?, ?, 'PROOF', ?, 'image/png', 1, 'READY', now())""",
                 mediaId, from.id(), planId, "proofs/" + mediaId);
         UUID id = UUID.randomUUID();
         jdbc.update("""

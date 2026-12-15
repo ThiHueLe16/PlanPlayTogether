@@ -1,12 +1,13 @@
 package com.planplaytogether.user.repository;
 
-import com.planplaytogether.user.UserSummary;
 import com.planplaytogether.user.domain.User;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -15,6 +16,11 @@ import org.springframework.data.jpa.repository.Query;
  * (comparing a citext column with a varchar parameter would fall back to text equality and skip the index).
  */
 public interface UserRepository extends JpaRepository<User, UUID> {
+
+    /** Profile edits lock the row: two concurrent avatar changes must not both attach and leak one upload. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findForUpdate(UUID id);
 
     /** @return 1 if a new user was inserted, 0 if the email already exists (concurrent sign-ins are safe). */
     @Modifying
@@ -40,9 +46,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean isHandleTakenByOther(String handle, UUID userId);
 
     @Query("""
-            select new com.planplaytogether.user.UserSummary(u.id, u.handle, u.displayName, null, false)
+            select new com.planplaytogether.user.repository.UserSummaryRow(u.id, u.handle, u.displayName, u.avatarMediaId)
             from User u where u.id in :ids""")
-    List<UserSummary> findSummaries(Collection<UUID> ids);
+    List<UserSummaryRow> findSummaries(Collection<UUID> ids);
 
     @Query("""
             select new com.planplaytogether.user.repository.UserProfileRow(

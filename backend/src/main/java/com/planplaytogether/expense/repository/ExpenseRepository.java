@@ -21,7 +21,8 @@ public interface ExpenseRepository extends JpaRepository<Expense, UUID> {
     String ROW = """
             select new com.planplaytogether.expense.repository.ExpenseRow(
                 e.id, e.title, e.paidBy, e.amountMinor, e.currency, e.originalAmountMinor, e.originalCurrency, e.fxRate,
-                e.fxRateSource, e.fxRateAsOf, e.splitType, e.eventId, e.createdBy, e.createdAt, e.version)
+                e.fxRateSource, e.fxRateAsOf, e.splitType, e.eventId, e.receiptMediaId, e.createdBy, e.createdAt,
+                e.version)
             from Expense e
             """;
 

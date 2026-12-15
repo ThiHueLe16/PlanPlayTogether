@@ -2,16 +2,16 @@ package com.planplaytogether.itinerary.repository;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/**
- * {@code event_photos}. Photos are added once the media module ships (READY uploads); until then this only counts
- * and removes rows.
- */
+/** {@code event_photos}: which media objects (EVENT_PHOTO uploads, attached through the media module) an event shows. */
 @Repository
 public class EventPhotoRepository {
 
@@ -42,7 +42,44 @@ public class EventPhotoRepository {
         return count == null ? 0 : count;
     }
 
-    /** Deletes the event's photo rows; @return their media ids (the media objects are removed by the media module). */
+    public void insert(UUID id, UUID eventId, UUID mediaId, UUID uploadedBy, Instant createdAt) {
+        jdbc.update("INSERT INTO event_photos (id, event_id, media_id, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?)",
+                id, eventId, mediaId, uploadedBy, Timestamp.from(createdAt));
+    }
+
+    /** The event's photos, oldest first. */
+    public List<EventPhotoRow> findByEvent(UUID eventId) {
+        return jdbc.query("""
+                SELECT id, media_id, uploaded_by, created_at FROM event_photos WHERE event_id = ?
+                ORDER BY created_at, id""",
+                (rs, n) -> new EventPhotoRow(rs.getObject("id", UUID.class), rs.getObject("media_id", UUID.class),
+                        rs.getObject("uploaded_by", UUID.class), rs.getTimestamp("created_at").toInstant()),
+                eventId);
+    }
+
+    public long countByEvent(UUID eventId) {
+        Long count = jdbc.queryForObject("SELECT count(*) FROM event_photos WHERE event_id = ?", Long.class, eventId);
+        return count == null ? 0 : count;
+    }
+
+    public Optional<EventPhotoRow> find(UUID eventId, UUID photoId) {
+        return jdbc.query("SELECT id, media_id, uploaded_by, created_at FROM event_photos WHERE id = ? AND event_id = ?",
+                (rs, n) -> new EventPhotoRow(rs.getObject("id", UUID.class), rs.getObject("media_id", UUID.class),
+                        rs.getObject("uploaded_by", UUID.class), rs.getTimestamp("created_at").toInstant()),
+                photoId, eventId).stream().findFirst();
+    }
+
+    /** Deletes one photo row of the event; @return its media id and uploader, empty if there is no such photo. */
+    public Optional<EventPhotoRow> delete(UUID eventId, UUID photoId) {
+        return jdbc.query("""
+                DELETE FROM event_photos WHERE id = ? AND event_id = ?
+                RETURNING id, media_id, uploaded_by, created_at""",
+                (rs, n) -> new EventPhotoRow(rs.getObject("id", UUID.class), rs.getObject("media_id", UUID.class),
+                        rs.getObject("uploaded_by", UUID.class), rs.getTimestamp("created_at").toInstant()),
+                photoId, eventId).stream().findFirst();
+    }
+
+    /** Deletes the event's photo rows; @return their media ids (the caller releases them in the media module). */
     public List<UUID> deleteForEvent(UUID eventId) {
         return jdbc.queryForList("DELETE FROM event_photos WHERE event_id = ? RETURNING media_id", UUID.class, eventId);
     }

@@ -52,7 +52,8 @@ Validation errors use `details.fieldErrors: [{"field": "title", "message": "must
 ```
 In `UserSummary`, `handle` and `displayName` are omitted while that user's profile is incomplete (`profileComplete:
 false`, e.g. right after the first sign-in); clients then show a neutral placeholder such as "New member".
-`avatarUrl` and all other media URLs are short-lived pre-signed GET URLs (15 min); clients must not persist them.
+`avatarUrl` and all other media URLs are short-lived pre-signed GET URLs (15 min); clients must not persist them
+(cache images by media/photo id, not by URL). `thumbUrl` fields are omitted until thumbnails exist.
 
 ## 3. Auth (public)
 
@@ -113,8 +114,8 @@ Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–6
   (NUL, zero-width, bidi overrides …) are refused (`400 VALIDATION_FAILED`); `bio` and `paymentNote` may contain `\n`.
   The profile has no `version`: this PATCH is last-write-wins (only the owner edits it).
   A handle held by someone else (any case) → `409 HANDLE_TAKEN` with `details.handle`; re-sending your own handle is fine.
-  `avatarMediaId`: only `null` (remove avatar) is accepted until the media module ships; an id → `400 VALIDATION_FAILED`
-  (field `avatarMediaId`). Later: id of a READY `AVATAR` upload of yours, else `422 MEDIA_NOT_READY` / `404 MEDIA_NOT_FOUND`.
+  `avatarMediaId`: id of a READY `AVATAR` upload of yours (rules in §5), or `null` to remove the avatar. The previous
+  avatar's file is deleted.
 - **`GET /users/handle-availability`**: answers the **normalized** handle (`?handle=Anna_S` → `"handle": "anna_s"`).
   Your own current handle counts as available. Missing or invalid `handle` → `400 VALIDATION_FAILED` (field `handle`).
   Availability is advisory: the PATCH can still answer `409 HANDLE_TAKEN` if someone claims the handle first.
@@ -123,11 +124,24 @@ Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–6
 
 | Method & path | Request | Response |
 |---|---|---|
-| `POST /media/uploads` | `{"kind": "AVATAR"\|"PLAN_COVER"\|"EVENT_PHOTO"\|"RECEIPT"\|"PROOF"\|"CHAT_IMAGE", "contentType": "image/jpeg"\|"image/png"\|"image/heic", "sizeBytes"}` | `201 {"mediaId", "uploadUrl", "method": "PUT", "headers": {"Content-Type": "image/jpeg"}, "expiresAt"}` |
+| `POST /media/uploads` | `{"kind": "AVATAR"\|"PLAN_COVER"\|"EVENT_PHOTO"\|"RECEIPT"\|"PROOF"\|"CHAT_IMAGE", "contentType": "image/jpeg"\|"image/png"\|"image/heic", "sizeBytes"}` | `201 {"mediaId", "uploadUrl", "method": "PUT", "headers": {"Content-Type": "image/png", "Content-Length": "48213"}, "expiresAt"}` |
 | `POST /media/{mediaId}/complete` | – | `{"mediaId", "status": "READY", "url", "thumbUrl"?}` |
 
-Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. A media id can be attached
-(avatar, photo, proof…) only when `READY`, else `422 MEDIA_NOT_READY`. Max 10 MB.
+Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) with exactly the given `headers` →
+`complete` → use the `mediaId` (avatar, event photo, receipt, proof …).
+- **Upload request:** `contentType` one of the three image types (field `contentType`), `sizeBytes` 1–10 485 760
+  (10 MB, field `sizeBytes`); else `400 VALIDATION_FAILED`. At most 60 upload requests per user and hour (requests
+  count even if their uploads are later deleted), then `429 RATE_LIMITED` with `Retry-After` until a slot frees. The URL
+  is signed for the declared `Content-Type` and `Content-Length` (another type is refused by the storage).
+- **`complete`:** only by the uploader (anyone else → `404 MEDIA_NOT_FOUND`). Nothing uploaded yet, or the stored file's
+  size/type differ from the request → `422 MEDIA_NOT_READY` (upload again). The completed bytes are then fixed: PUTting
+  to the upload URL again changes nothing. Completing a READY upload again answers the same.
+- **Attaching** (sending a `mediaId` in another request): it must be your own upload of the matching `kind`
+  (`avatarMediaId` → `AVATAR`, event photo → `EVENT_PHOTO`, `receiptMediaId` → `RECEIPT`, `proofMediaId` → `PROOF`,
+  chat → `CHAT_IMAGE`) and not attached anywhere yet — else `404 MEDIA_NOT_FOUND`; not completed → `422 MEDIA_NOT_READY`.
+  Both carry `details.field` (the request field). An upload is used **once**: upload again to reuse an image.
+- **Lifetime:** uploads not completed within 24 h, or completed but never attached within 24 h, are deleted. Replacing or
+  removing an avatar, photo or receipt deletes its file; purging a plan deletes all of its files.
 
 ## 6. Plans, members, invites
 
@@ -159,7 +173,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
 | `GET /plans/{planId}/invites` | member | – | usable invites (not revoked, expired or used up), no tokens: `[{"inviteId", "joinCode", "expiresAt", "useCount", "maxUses"?}]` |
 | `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
-| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "inviter": UserSummary, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
+| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "inviter": UserSummary /* incl. avatarUrl, also for non-members */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
 | `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
 
 - **Plan fields.** `title` 1–100, `destination` ≤ 120 (single line), `description` ≤ 2000 (may contain `\n`); all
@@ -168,7 +182,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
   `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
   allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
 - **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
-  `unreadCount` is `0` until chat ships; `coverUrl` is omitted until media ships.
+  `unreadCount` is `0` until chat ships; `coverUrl` is omitted until plan covers can be set (not yet in the API).
 - **Not found vs not a member.** An unknown **or deleted** plan → `404 PLAN_NOT_FOUND`; an existing plan where the caller
   is not ACTIVE (never joined, LEFT, REMOVED) → `403 NOT_PLAN_MEMBER`; a member calling an OWNER-only endpoint →
   `403 FORBIDDEN`.
@@ -216,7 +230,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 // EventDetail = EventSummary +
 { "notes"?, "links": [{"label"?: "Menu", "url": "https://…"}],
   "attendees": [UserSummary] /* the listed people; empty when everyoneGoing */, "createdBy": UserSummary,
-  "photos": [{"id", "url", "thumbUrl", "uploadedBy": UserSummary, "createdAt"}] }
+  "photos": [{"id", "url", "thumbUrl"?, "uploadedBy": UserSummary, "createdAt"}] }
 // An event's expenses: GET /plans/{planId}/expenses?eventId=… (§8). expenseTotal = their sum, omitted when none.
 ```
 
@@ -229,8 +243,8 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 | `PUT /events/{eventId}/attendees` | member | `{"userIds": []}` or `{"everyone": true}` | `EventDetail` |
 | `POST /events/{eventId}/attendees/me` · `DELETE …/me` | member | – | `204` ("I'm going" / "not going") |
 | `DELETE /events/{eventId}?deleteExpenses=false` | event creator or OWNER | – | `200 {"movedExpenseCount", "deletedExpenseCount", "deletedPhotoCount"}` |
-| `POST /events/{eventId}/photos` | member | `{"mediaId"}` | `201` photo |
-| `DELETE /events/{eventId}/photos/{photoId}` | uploader or OWNER | – | `204` |
+| `POST /events/{eventId}/photos` | member | `{"mediaId"}` (a READY `EVENT_PHOTO` upload of yours, §5) | `201 {"id", "url", "thumbUrl"?, "uploadedBy": UserSummary, "createdAt"}` |
+| `DELETE /events/{eventId}/photos/{photoId}` | uploader or OWNER | – | `204`; the file is deleted. Unknown photo → `404 MEDIA_NOT_FOUND`; another member → `403 FORBIDDEN` |
 
 - **Fields.** `title` 1–120, `placeName` ≤ 120 (single line), `address` ≤ 300 and `notes` ≤ 4000 (may contain `\n`);
   same text rules as §4/§6. `startTime`/`endTime` are `"HH:mm"` (seconds sent are dropped); `endTime` needs a
@@ -254,7 +268,8 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
   creator or the OWNER → `403 FORBIDDEN`.
 - **Access.** Event endpoints check membership through the event's plan: unknown or deleted event →
   `404 EVENT_NOT_FOUND`; deleted plan → `404 PLAN_NOT_FOUND`; not an ACTIVE member → `403 NOT_PLAN_MEMBER`.
-- **Not yet served:** `photos` and the photo endpoints (with the media module). Plan `PATCH` refuses date changes that would
+- **Photos:** at most 200 per event (`400`, field `mediaId`); `photos` in `EventDetail` are oldest first; adding or
+  removing photos never changes `version`. Plan `PATCH` refuses date changes that would
   leave events outside the plan (`422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`; Ideas never count).
 
 ## 8. Expenses, balances, settlements
@@ -268,7 +283,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 // ExpenseDetail = ExpenseSummary +
 { "splitType": "EQUAL"|"EXACT"|"SHARES",
   "splits": [{"user": UserSummary, "share": Money, "sharesWeight"?}],
-  "receiptUrl"?, "createdBy": UserSummary }
+  "receiptMediaId"?, "receiptUrl"?, "createdBy": UserSummary }
 ```
 
 | Method & path | Who | Request | Response |
@@ -319,7 +334,10 @@ Server rules:
 - Fields: `title` 1–120 (single line, same text rules as §4); `original.amountMinor` 1…10^12; `original.currency` on the
   allowlist (field `original.currency`); `fx.rate` format → field `fx.rate`, `SUGGESTED` without `asOf` → field
   `fx.asOf`, `source: "NONE"` → field `fx.source`; `fx.asOf` is stored to the microsecond. `participants` ≤ 500, `shares` ≤ 10 000.
-  `receiptMediaId` is refused (`400`, field `receiptMediaId`) until the media module ships.
+  `receiptMediaId`: a READY `RECEIPT` upload of the caller (§5). PATCH replaces the whole expense, so **echo the current
+  `receiptMediaId` from `ExpenseDetail` to keep the receipt**; a different id replaces it and leaving it out removes it
+  (the old file is deleted either way). Deleting the expense deletes its receipt. A receipt stays editable even when a
+  former member is involved.
 - `PATCH` replaces the whole expense (absent optional fields are cleared, e.g. no `eventId` = plan level) and needs
   `version` (`400`, field `version`); stale → `409 VERSION_CONFLICT` with `details.currentVersion`. Sending the current
   values keeps `version`. Only the creator, the payer or the plan OWNER may change or delete (`403 FORBIDDEN`).
@@ -353,8 +371,7 @@ that involves a former member can no longer change amount, payer, split or parti
 title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
 
 ### Settlement
-**Not yet served:** the settlement endpoints (they need proof uploads from the media module) and `GET /fx/suggested-rate`
-(fx module). Balances already count CONFIRMED settlements and show `pendingSettlementId`.
+**Not yet served:** the settlement endpoints and `GET /fx/suggested-rate` (fx module). Balances already count CONFIRMED settlements and show `pendingSettlementId`.
 ```jsonc
 { "id", "from": UserSummary, "to": UserSummary, "amount": Money, "proofUrl", "note"?,
   "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,

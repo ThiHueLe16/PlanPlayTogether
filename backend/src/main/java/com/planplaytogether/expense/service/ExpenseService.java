@@ -13,6 +13,8 @@ import com.planplaytogether.expense.repository.ExpenseRepository;
 import com.planplaytogether.expense.repository.ExpenseRow;
 import com.planplaytogether.expense.repository.ExpenseSplitRepository;
 import com.planplaytogether.itinerary.ItineraryEvents;
+import com.planplaytogether.media.MediaKind;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanMembershipQuery;
@@ -21,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,11 +48,12 @@ public class ExpenseService {
     private final PlanMembershipQuery memberships;
     private final ItineraryEvents events;
     private final ExpenseViewAssembler views;
+    private final MediaLibrary media;
     private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
     public ExpenseService(ExpenseRepository expenses, ExpenseSplitRepository splits, PlanAccessGuard access,
-            PlanMembershipQuery memberships, ItineraryEvents events, ExpenseViewAssembler views,
+            PlanMembershipQuery memberships, ItineraryEvents events, ExpenseViewAssembler views, MediaLibrary media,
             ApplicationEventPublisher publisher, Clock clock) {
         this.expenses = expenses;
         this.splits = splits;
@@ -57,6 +61,7 @@ public class ExpenseService {
         this.memberships = memberships;
         this.events = events;
         this.views = views;
+        this.media = media;
         this.publisher = publisher;
         this.clock = clock;
     }
@@ -71,6 +76,9 @@ public class ExpenseService {
         ExpenseTerms terms = ExpenseRules.terms(input, plan.currency());
         requireActive(planId, terms.people());
 
+        if (details.receiptMediaId() != null) {
+            media.attach(details.receiptMediaId(), userId, MediaKind.RECEIPT, planId, "receiptMediaId");
+        }
         Expense expense = expenses.saveAndFlush(new Expense(planId, terms, details, userId, clock.instant()));
         splits.replace(expense.getId(), planId, terms.paidBy(), terms.shares());
         publisher.publishEvent(new ExpenseLoggedEvent(planId, expense.getId(), userId, details.title(),
@@ -138,7 +146,15 @@ public class ExpenseService {
             requireActive(planId, terms.people());
             expense.changeTerms(terms, clock.instant());
         }
-        if (!details.equals(expense.details())) {
+        UUID replacedReceipt = null;
+        ExpenseDetails was = expense.details();
+        if (!details.equals(was)) {
+            if (!Objects.equals(details.receiptMediaId(), was.receiptMediaId())) {
+                if (details.receiptMediaId() != null) {
+                    media.attach(details.receiptMediaId(), userId, MediaKind.RECEIPT, planId, "receiptMediaId");
+                }
+                replacedReceipt = was.receiptMediaId();
+            }
             expense.changeDetails(details, clock.instant());
         }
         // One flush, so one version bump however much changed; a payer change also cascades to the split rows' FK
@@ -146,6 +162,9 @@ public class ExpenseService {
         expenses.flush();
         if (termsChanged) {
             splits.replace(expenseId, planId, terms.paidBy(), terms.shares());
+        }
+        if (replacedReceipt != null) {
+            media.release(List.of(replacedReceipt));   // after the flush: nothing references it any more
         }
         return views.detail(planId, userId, expenseId);
     }
@@ -158,7 +177,11 @@ public class ExpenseService {
         Expense expense = expenses.findActiveForUpdate(expenseId).orElseThrow(ExpenseService::notFound);
         requireMayChange(expense, plan);
         requireNoFormerMember(planId, expense.terms(currentShares(expenseId)).people());
-        expense.softDelete(clock.instant());
+        UUID receipt = expense.softDelete(clock.instant());
+        if (receipt != null) {
+            expenses.flush();   // the reference is gone before the media row is
+            media.release(List.of(receipt));
+        }
     }
 
     private List<SplitShare> currentShares(UUID expenseId) {

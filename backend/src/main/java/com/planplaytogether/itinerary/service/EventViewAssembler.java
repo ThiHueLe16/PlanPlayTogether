@@ -5,6 +5,9 @@ import com.planplaytogether.itinerary.EventExpenseTotals;
 import com.planplaytogether.itinerary.repository.EventAttendeeRepository;
 import com.planplaytogether.itinerary.repository.EventDetailRow;
 import com.planplaytogether.itinerary.repository.EventPhotoRepository;
+import com.planplaytogether.itinerary.repository.EventPhotoRow;
+import com.planplaytogether.media.MediaLibrary;
+import com.planplaytogether.media.MediaUrls;
 import com.planplaytogether.itinerary.repository.EventSummaryRow;
 import com.planplaytogether.itinerary.repository.ItineraryEventRepository;
 import com.planplaytogether.plan.PlanMembershipQuery;
@@ -21,7 +24,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds event summaries and details with a fixed number of queries, however many events a plan has: the events, then
- * one batch each for attendees, photo counts, expense totals and the plan's ACTIVE members (no N+1, CLAUDE.md rule 11).
+ * one batch each for attendees, photo counts (detail: photos and their URLs), expense totals and the plan's ACTIVE members (no N+1, CLAUDE.md rule 11).
  */
 @Component
 public class EventViewAssembler {
@@ -39,16 +42,18 @@ public class EventViewAssembler {
     private final PlanMembershipQuery memberships;
     private final UserAccounts users;
     private final ObjectProvider<EventExpenseTotals> expenseTotals;
+    private final MediaLibrary media;
 
     public EventViewAssembler(ItineraryEventRepository events, EventAttendeeRepository attendees,
             EventPhotoRepository photos, PlanMembershipQuery memberships, UserAccounts users,
-            ObjectProvider<EventExpenseTotals> expenseTotals) {
+            ObjectProvider<EventExpenseTotals> expenseTotals, MediaLibrary media) {
         this.events = events;
         this.attendees = attendees;
         this.photos = photos;
         this.memberships = memberships;
         this.users = users;
         this.expenseTotals = expenseTotals;
+        this.media = media;
     }
 
     /** Every non-deleted event of the plan, in {@link #DAY_ORDER}; money in the plan's {@code currency}. */
@@ -76,8 +81,10 @@ public class EventViewAssembler {
                 : attendees.findByEvents(List.of(eventId)).getOrDefault(eventId, List.of());
         Set<UUID> active = memberships.activeMemberIds(planId);
 
+        List<EventPhotoRow> photoRows = photos.findByEvent(eventId);
         List<UUID> people = new ArrayList<>(listed);
         people.add(detail.createdBy());
+        photoRows.forEach(photo -> people.add(photo.uploadedBy()));
         Map<UUID, UserSummary> summaries = users.summariesOf(people);
         List<UserSummary> attendeeSummaries = listed.stream()
                 .filter(summaries::containsKey)
@@ -86,11 +93,20 @@ public class EventViewAssembler {
         UserSummary creator = summaries.get(detail.createdBy())   // FK to users: always present
                 .asFormerMember(!active.contains(detail.createdBy()));
 
-        return new EventDetailView(summary(row, listed, photos.countByEvents(List.of(eventId)),
+        Map<UUID, MediaUrls> urls = media.urlsOf(photoRows.stream().map(EventPhotoRow::mediaId).toList());
+        List<EventPhotoView> photoViews = photoRows.stream()
+                .filter(photo -> urls.containsKey(photo.mediaId()))
+                .map(photo -> new EventPhotoView(photo.id(), urls.get(photo.mediaId()).url(),
+                        urls.get(photo.mediaId()).thumbUrl(),
+                        summaries.get(photo.uploadedBy()).asFormerMember(!active.contains(photo.uploadedBy())),
+                        photo.createdAt()))
+                .toList();
+
+        return new EventDetailView(summary(row, listed, Map.of(eventId, (long) photoRows.size()),
                         totals(planId, List.of(eventId)), currency, active),
                 detail.notes(),
                 detail.links().stream().map(link -> new EventLinkView(link.label(), link.url())).toList(),
-                attendeeSummaries, creator);
+                attendeeSummaries, creator, photoViews);
     }
 
     private Map<UUID, Long> totals(UUID planId, List<UUID> eventIds) {

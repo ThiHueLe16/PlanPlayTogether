@@ -6,10 +6,12 @@ import com.planplaytogether.expense.repository.ExpenseSplitRepository;
 import com.planplaytogether.expense.repository.SplitRow;
 import com.planplaytogether.itinerary.EventExpenseLinks;
 import com.planplaytogether.itinerary.EventExpenseOutcome;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanMembershipQuery;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,14 +31,16 @@ public class EventExpenseReleaser implements EventExpenseLinks {
     private final ExpenseSplitRepository splits;
     private final PlanAccessGuard access;
     private final PlanMembershipQuery memberships;
+    private final MediaLibrary media;
     private final Clock clock;
 
     public EventExpenseReleaser(ExpenseRepository expenses, ExpenseSplitRepository splits, PlanAccessGuard access,
-            PlanMembershipQuery memberships, Clock clock) {
+            PlanMembershipQuery memberships, MediaLibrary media, Clock clock) {
         this.expenses = expenses;
         this.splits = splits;
         this.access = access;
         this.memberships = memberships;
+        this.media = media;
         this.clock = clock;
     }
 
@@ -54,10 +58,14 @@ public class EventExpenseReleaser implements EventExpenseLinks {
         Instant now = clock.instant();
         int moved = 0;
         int deleted = 0;
+        List<UUID> receipts = new ArrayList<>();
         for (Expense expense : linked) {
             if (delete && ExpenseService.mayChange(expense.getCreatedBy(), expense.getPaidBy(), actorId, owner)
                     && !involvesFormer(expense, rows.getOrDefault(expense.getId(), List.of()), former)) {
-                expense.softDelete(now);
+                UUID receipt = expense.softDelete(now);
+                if (receipt != null) {
+                    receipts.add(receipt);
+                }
                 deleted++;
             } else {
                 expense.unlinkEvent(now);
@@ -65,6 +73,7 @@ public class EventExpenseReleaser implements EventExpenseLinks {
             }
         }
         expenses.flush();
+        media.release(receipts);
         return new EventExpenseOutcome(moved, deleted);
     }
 

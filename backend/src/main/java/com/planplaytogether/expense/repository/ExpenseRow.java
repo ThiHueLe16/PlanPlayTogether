@@ -9,5 +9,5 @@ import java.util.UUID;
 /** The columns of a non-deleted expense shown in {@code ExpenseSummary}/{@code ExpenseDetail}. */
 public record ExpenseRow(UUID id, String title, UUID paidBy, long amountMinor, String currency, long originalAmountMinor,
         String originalCurrency, BigDecimal fxRate, FxRateSource fxRateSource, Instant fxRateAsOf, SplitType splitType,
-        UUID eventId, UUID createdBy, Instant createdAt, long version) {
+        UUID eventId, UUID receiptMediaId, UUID createdBy, Instant createdAt, long version) {
 }

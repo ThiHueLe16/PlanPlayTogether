@@ -27,6 +27,8 @@ ppt:
     access-key: test
     secret-key: test-secret
     path-style-access: true
+  media:
+    cleanup-cron: "-"   # tests call MediaCleanupService directly
   plans:
     purge-cron: "-"   # tests call PlanPurgeService directly
 

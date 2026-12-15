@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * The contract's {@code EventDetail} (§7) = summary + notes, links, attendees (the listed people; empty when
- * {@code everyoneGoing}) and creator. {@code photos} and {@code expenses} are added with the media and expense modules.
+ * {@code everyoneGoing}), creator and photos (oldest first). An event's expenses are listed by
+ * {@code GET /plans/{planId}/expenses?eventId=}.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record EventDetailView(
@@ -15,5 +16,6 @@ public record EventDetailView(
         String notes,
         List<EventLinkView> links,
         List<UserSummary> attendees,
-        UserSummary createdBy) {
+        UserSummary createdBy,
+        List<EventPhotoView> photos) {
 }
