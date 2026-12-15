@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.ApiTestSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -12,7 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 
-class InviteControllerIT extends PlanApiTestSupport {
+class InviteControllerIT extends ApiTestSupport {
 
     @Test
     void createReturnsUrlWithTokenAndJoinCode() throws Exception {

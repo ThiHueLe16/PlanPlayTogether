@@ -9,9 +9,9 @@ import java.util.UUID;
  * Extension point the <b>expense</b> module implements (it depends on plan, so plan cannot call it directly without
  * a module cycle). Until an implementation exists, plan treats every balance as zero.
  * <p><b>Rule for the implementer:</b> leave/remove check {@link #openBalances} while holding a row lock on the plan.
- * Expense and settlement writes must therefore take at least a shared lock on the plan row
- * ({@code SELECT … FOR SHARE}) when they verify that payer/participants are ACTIVE, or a member could leave with a
- * balance created between the check and the commit.
+ * Expense and settlement writes must therefore start with {@link PlanAccessGuard#lockForContentChange}
+ * ({@code FOR SHARE} on the plan row) before they verify that payer/participants are ACTIVE, or a member could leave
+ * with a balance created between the check and the commit.
  */
 public interface PlanBalances {
 

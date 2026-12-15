@@ -1,4 +1,4 @@
-package com.planplaytogether.plan.api;
+package com.planplaytogether;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.planplaytogether.TestcontainersConfiguration;
 import com.planplaytogether.common.security.AccessTokenService;
 import com.planplaytogether.user.UserAccounts;
 import java.util.ArrayList;
@@ -32,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * Shared setup for the plan-module integration tests (one cached Spring context): users are signed in directly via
+ * Shared setup for the API integration tests (one cached Spring context): users are signed in directly via
  * {@link UserAccounts} + {@link AccessTokenService}; helpers create plans and invites through the API.
  */
 @Tag("integration")
@@ -40,7 +39,7 @@ import org.springframework.test.web.servlet.ResultActions;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
-abstract class PlanApiTestSupport {
+public abstract class ApiTestSupport {
 
     @Autowired
     protected MockMvc mvc;
@@ -126,7 +125,7 @@ abstract class PlanApiTestSupport {
                 .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
-        protected static void expectError(ResultActions result, int status, String code) throws Exception {
+    protected static void expectError(ResultActions result, int status, String code) throws Exception {
         result.andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code));
     }
 

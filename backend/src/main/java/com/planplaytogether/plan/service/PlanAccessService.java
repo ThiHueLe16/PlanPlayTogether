@@ -14,6 +14,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -40,7 +41,15 @@ public class PlanAccessService implements PlanAccessGuard, PlanMembershipQuery {
         if (row.status() != MemberStatus.ACTIVE) {
             throw new DomainException(ErrorCode.NOT_PLAN_MEMBER, "You are not a member of this plan.");
         }
-        return new PlanAccess(planId, userId, row.currency(), row.role());
+        return new PlanAccess(planId, userId, row.currency(), row.startDate(), row.endDate(), row.role());
+    }
+
+    /** Needs the caller's read-write transaction: PostgreSQL refuses row locks in read-only ones. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DomainException.class)
+    public PlanAccess lockForContentChange(UUID planId, UUID userId) {
+        plans.lockShared(planId);   // then check membership as it is after any change we waited for
+        return requireActiveMember(planId, userId);
     }
 
     @Override

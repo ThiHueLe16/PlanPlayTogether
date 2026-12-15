@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.ApiTestSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -29,7 +30,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
  * plan declares. They are mocked here; unstubbed calls answer empty lists/maps (= nothing there, all settled).
  */
 @RecordApplicationEvents
-class PlanExtensionPointsIT extends PlanApiTestSupport {
+class PlanExtensionPointsIT extends ApiTestSupport {
 
     @MockitoBean
     private PlanBalances balances;

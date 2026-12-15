@@ -8,13 +8,16 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Hard deletion of plans past their restore window, and their tombstones. Plain SQL: the purge must not go through
  * the persistence context, and it relies on PostgreSQL features ({@code SKIP LOCKED}, {@code SET CONSTRAINTS}).
- * Every method must run inside the caller's transaction.
+ * Every method must run inside the caller's transaction (enforced: {@code SET CONSTRAINTS} outside one does nothing).
  */
 @Repository
+@Transactional(propagation = Propagation.MANDATORY)
 public class PlanPurgeRepository {
 
     private final JdbcTemplate jdbc;
@@ -54,6 +57,9 @@ public class PlanPurgeRepository {
                 INSERT INTO plan_tombstones (plan_id, deleted_by, purged_at) VALUES (?, ?, ?)
                 ON CONFLICT (plan_id) DO NOTHING""", plan.id(), plan.deletedBy(), Timestamp.from(now));
         jdbc.update("DELETE FROM plans WHERE id = ?", plan.id());
+        // Check the deferred FKs now, inside the caller's code, instead of at commit: a violation (e.g. another plan
+        // still referencing one of this plan's media objects) then fails this plan only, with a catchable error.
+        jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
     }
 
     public int deleteTombstonesPurgedBefore(Instant cutoff) {

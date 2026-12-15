@@ -11,19 +11,22 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Hard-deletes plans whose restore window has ended, one transaction per plan: lock it ({@code SKIP LOCKED}),
  * collect its S3 keys ({@link PlanMediaKeys}), write a tombstone, {@code SET CONSTRAINTS ALL DEFERRED} +
- * {@code DELETE FROM plans} (children cascade), publish {@link PlanPurgedEvent}. A plan that fails is logged and
- * skipped for the rest of the run, so it cannot block the others. Then drops tombstones past their retention.
+ * {@code DELETE FROM plans} (children cascade), {@code SET CONSTRAINTS ALL IMMEDIATE} (deferred FK checks fail
+ * here, not at commit), publish {@link PlanPurgedEvent}. A plan that fails is logged and skipped for the rest of the
+ * run, so it cannot block the others. Then drops tombstones past their retention.
  */
 @Service
 public class PlanPurgeService {
@@ -44,53 +47,56 @@ public class PlanPurgeService {
         this.mediaKeys = mediaKeys;
         this.events = events;
         this.transaction = new TransactionTemplate(transactionManager);
+        // each plan in its own transaction, even if a caller has one open (one failure must not doom the others)
+        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.properties = properties;
         this.clock = clock;
     }
 
-    /** @return how many plans were purged; at most {@code ppt.plans.purge-batch-size} plans are tried per run. */
+    /**
+     * @return how many plans were purged; at most {@code ppt.plans.purge-batch-size} plans are tried per run. A plan
+     *     whose transaction fails (also at commit) is skipped for the rest of the run; a failure before any plan was
+     *     locked (e.g. the database is down) ends the run.
+     */
     public int purgeDue() {
         Set<UUID> failed = new HashSet<>();
         int purged = 0;
         while (purged + failed.size() < properties.purgeBatchSize()) {   // attempts, not only successes
+            AtomicReference<UUID> locked = new AtomicReference<>();
             Optional<DuePlan> done;
-            int failedBefore = failed.size();
             try {
-                done = transaction.execute(status -> purgeNext(failed));
+                done = transaction.execute(status -> purgeNext(failed, locked));
             } catch (RuntimeException ex) {
-                if (failed.size() == failedBefore) {
-                    throw ex;   // not a plan-specific failure (e.g. the database is down): stop this run
+                if (locked.get() == null) {
+                    throw ex;
                 }
-                continue;       // purgeNext recorded the plan in `failed`; try the next one
+                failed.add(locked.get());
+                log.error("Purging plan {} failed; skipped until the next run", locked.get(), ex);
+                continue;
             }
             if (done == null || done.isEmpty()) {
                 break;
             }
             purged++;
+            log.info("Purged plan {}", done.get().id());
         }
         Instant cutoff = clock.instant().minus(properties.tombstoneRetention());
         transaction.executeWithoutResult(status -> purges.deleteTombstonesPurgedBefore(cutoff));
         return purged;
     }
 
-    private Optional<DuePlan> purgeNext(Set<UUID> failed) {
+    private Optional<DuePlan> purgeNext(Set<UUID> failed, AtomicReference<UUID> locked) {
         Instant now = clock.instant();
         Optional<DuePlan> due = purges.lockNextDue(now, failed);
         if (due.isEmpty()) {
             return due;
         }
         UUID planId = due.get().id();
-        try {
-            PlanMediaKeys source = mediaKeys.getIfAvailable();
-            List<String> objectKeys = source == null ? List.of() : List.copyOf(source.objectKeysOf(planId));
-            purges.hardDelete(due.get(), now);
-            events.publishEvent(new PlanPurgedEvent(planId, objectKeys));
-            log.info("Purged plan {} ({} media objects to delete)", planId, objectKeys.size());
-            return due;
-        } catch (RuntimeException ex) {
-            failed.add(planId);
-            log.error("Purging plan {} failed; skipped until the next run", planId, ex);
-            throw ex;
-        }
+        locked.set(planId);
+        PlanMediaKeys source = mediaKeys.getIfAvailable();
+        List<String> objectKeys = source == null ? List.of() : List.copyOf(source.objectKeysOf(planId));
+        purges.hardDelete(due.get(), now);
+        events.publishEvent(new PlanPurgedEvent(planId, objectKeys));
+        return due;
     }
 }

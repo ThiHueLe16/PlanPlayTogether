@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.ApiTestSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
@@ -11,7 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 
-class PlanMemberControllerIT extends PlanApiTestSupport {
+class PlanMemberControllerIT extends ApiTestSupport {
 
     @Test
     void listsActiveMembersAndOptionallyFormerOnes() throws Exception {

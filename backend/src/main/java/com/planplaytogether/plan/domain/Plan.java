@@ -10,6 +10,7 @@ import jakarta.persistence.Version;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
@@ -119,10 +120,12 @@ public class Plan {
         this.updatedAt = now;
     }
 
+    /** Times in microseconds, like {@code timestamptz}, so what the API answers equals what is read back later. */
     public void softDelete(UUID deletedBy, Instant now, Duration restoreWindow) {
-        this.deletedAt = now;
+        Instant at = now.truncatedTo(ChronoUnit.MICROS);
+        this.deletedAt = at;
         this.deletedBy = deletedBy;
-        this.purgeAfter = now.plus(restoreWindow);
+        this.purgeAfter = at.plus(restoreWindow);
         this.updatedAt = now;
     }
 

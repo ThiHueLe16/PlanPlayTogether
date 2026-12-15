@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.ApiTestSupport;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,7 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** {@code /plans} create, list, detail, edit (contract §6). */
-class PlanControllerIT extends PlanApiTestSupport {
+class PlanControllerIT extends ApiTestSupport {
 
     // ---------------------------------------------------------------- create
 

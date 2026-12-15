@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PlanDeletionService {
+
+    /** {@code GET /plans/deleted} is not paged: the 30-day window keeps it short, this caps it. */
+    static final int MAX_DELETED_LISTED = 100;
 
     private final PlanRepository plans;
     private final PlanMemberRepository members;
@@ -87,6 +91,7 @@ public class PlanDeletionService {
         Map<UUID, UserSummary> summaries = users.summariesOf(people);
         Set<UUID> active = members.findUserIds(planId, EnumSet.of(MemberStatus.ACTIVE));
         List<PlanDebtView> openBalances = debts.stream()
+                .filter(debt -> summaries.containsKey(debt.fromUserId()) && summaries.containsKey(debt.toUserId()))
                 .map(debt -> new PlanDebtView(person(summaries, active, debt.fromUserId()),
                         person(summaries, active, debt.toUserId()), Money.of(debt.amountMinor(), owner.currency())))
                 .toList();
@@ -105,7 +110,7 @@ public class PlanDeletionService {
         access.requireOwner(planId, userId);
         Plan plan = lockPlan(planId);
         access.requireOwner(planId, userId);   // still the owner now that concurrent transfers are excluded?
-        if (confirmTitle == null || !confirmTitle.strip().equals(plan.getTitle())) {
+        if (!confirmTitle.strip().equals(plan.getTitle())) {
             throw new DomainException(ErrorCode.CONFIRMATION_MISMATCH,
                     "Type the plan's title exactly as shown to delete it.");
         }
@@ -115,7 +120,7 @@ public class PlanDeletionService {
 
     @Transactional(readOnly = true)
     public List<DeletedPlanView> deletedBy(UUID userId) {
-        return plans.findRestorableDeletedBy(userId, now()).stream()
+        return plans.findRestorableDeletedBy(userId, now(), Limit.of(MAX_DELETED_LISTED)).stream()
                 .map(row -> new DeletedPlanView(row.id(), row.title(), row.deletedAt(), row.purgeAfter()))
                 .toList();
     }
@@ -176,8 +181,7 @@ public class PlanDeletionService {
     }
 
     private static UserSummary person(Map<UUID, UserSummary> summaries, Set<UUID> active, UUID userId) {
-        UserSummary summary = summaries.get(userId);
-        return summary == null ? null : summary.asFormerMember(!active.contains(userId));
+        return summaries.get(userId).asFormerMember(!active.contains(userId));
     }
 
     private static DomainException notFound() {

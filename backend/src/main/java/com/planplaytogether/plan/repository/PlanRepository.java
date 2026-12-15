@@ -23,10 +23,15 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
     Optional<Plan> findByIdForUpdate(UUID id);
 
     @Query("""
-            select new com.planplaytogether.plan.repository.PlanAccessRow(p.id, p.currency, p.deletedAt, m.role, m.status)
+            select new com.planplaytogether.plan.repository.PlanAccessRow(
+                p.id, p.currency, p.startDate, p.endDate, p.deletedAt, m.role, m.status)
             from Plan p left join PlanMember m on m.key.planId = p.id and m.key.userId = :userId
             where p.id = :planId""")
     Optional<PlanAccessRow> findAccess(UUID planId, UUID userId);
+
+    /** {@code FOR SHARE}: content writes in other modules wait for plan edits, membership changes and deletion. */
+    @Query(value = "SELECT id FROM plans WHERE id = :id FOR SHARE", nativeQuery = true)
+    Optional<UUID> lockShared(UUID id);
 
     @Query("""
             select new com.planplaytogether.plan.repository.PlanDetailRow(
@@ -40,7 +45,7 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
             from Plan p
             where p.deletedBy = :userId and p.deletedAt is not null and p.purgeAfter > :now
             order by p.deletedAt desc""")
-    List<DeletedPlanRow> findRestorableDeletedBy(UUID userId, Instant now);
+    List<DeletedPlanRow> findRestorableDeletedBy(UUID userId, Instant now, Limit limit);
 
     @Query("""
             select new com.planplaytogether.plan.repository.PlanCardRow(

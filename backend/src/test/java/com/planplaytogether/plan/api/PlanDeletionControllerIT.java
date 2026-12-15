@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.ApiTestSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -11,7 +12,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-class PlanDeletionControllerIT extends PlanApiTestSupport {
+class PlanDeletionControllerIT extends ApiTestSupport {
 
     @Test
     void previewWithoutOtherModulesIsAllZero() throws Exception {

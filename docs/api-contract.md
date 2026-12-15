@@ -194,9 +194,10 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
   plan currency; people who left are marked `isFormerMember`. Open balances are shown, they do **not** block deletion.
 - **`DELETE /plans/{planId}`:** `confirmTitle` is required (`400`, field `confirmTitle`) and must equal the title
   exactly — case-sensitive, surrounding spaces ignored — else `422 CONFIRMATION_MISMATCH`. Memberships are left as they
-  are; the plan disappears for everyone (`404 PLAN_NOT_FOUND`, also for its invites) and `purgeAfter` = `deletedAt` + 30
+  are; the plan disappears for everyone (`404 PLAN_NOT_FOUND`; its invites answer `404 INVITE_NOT_FOUND`, and work again after a restore while still valid) and `purgeAfter` = `deletedAt` + 30
   days. The last ACTIVE member leaving deletes the plan the same way, with that member as `deleted_by`.
-- **`GET /plans/deleted`:** only plans still inside their window (`purgeAfter` in the future), newest deletion first.
+- **`GET /plans/deleted`:** only plans still inside their window (`purgeAfter` in the future), newest deletion first, at
+  most 100 (not paged).
 - **Restore.** Anyone other than `deleted_by` → `404 PLAN_NOT_FOUND`. `purgeAfter` reached → `410 PLAN_PURGED`, also
   before the purge job has run. After the purge the server remembers the plan id for 90 days and keeps answering
   `deleted_by` with `410 PLAN_PURGED` (everyone else `404`). Restoring a plan that is not deleted answers like
@@ -209,28 +210,53 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 ```jsonc
 // EventSummary
 { "id", "dayDate"? /* omitted = Ideas */, "startTime"?, "endTime"?, "title", "placeName"?, "address"?,
-  "lat"?, "lng"?, "linkCount": 2, "photoCount": 7, "expenseTotal": Money?, "attendeeCount": 3, "version" }
+  "lat"?, "lng"?, "linkCount": 2, "photoCount": 7, "expenseTotal": Money?, "attendeeCount": 3,
+  "everyoneGoing": false, "version" }
 
 // EventDetail = EventSummary +
-{ "notes"?, "links": [{"label": "Menu", "url": "https://…"}],
-  "attendees": [UserSummary] /* empty = everyone */, "createdBy": UserSummary,
+{ "notes"?, "links": [{"label"?: "Menu", "url": "https://…"}],
+  "attendees": [UserSummary] /* the listed people; empty when everyoneGoing */, "createdBy": UserSummary,
   "photos": [{"id", "url", "thumbUrl", "uploadedBy": UserSummary, "createdAt"}],
   "expenses": [ExpenseSummary] }
 ```
 
 | Method & path | Who | Request | Response |
 |---|---|---|---|
-| `GET /plans/{planId}/itinerary` | member | – | `{"days": [{"date", "events": [EventSummary]}], "ideas": [EventSummary]}` — events sorted by start time, untimed last |
-| `POST /plans/{planId}/events` | member | `{"dayDate"?, "startTime"?, "endTime"?, "title", "placeName"?, "address"?, "lat"?, "lng"?, "notes"?, "links"?: [{"label","url"}], "attendeeIds"?: []}` | `201 EventDetail` |
+| `GET /plans/{planId}/itinerary` | member | – | `{"days": [{"date", "events": [EventSummary]}], "ideas": [EventSummary]}` — every plan day (also empty ones); events sorted by start time, untimed last |
+| `POST /plans/{planId}/events` | member | `{"dayDate"?, "startTime"?, "endTime"?, "title", "placeName"?, "address"?, "lat"?, "lng"?, "notes"?, "links"?: [{"label"?,"url"}], "attendeeIds"?: []}` | `201 EventDetail` |
 | `GET /events/{eventId}` | member | – | `EventDetail` |
 | `PATCH /events/{eventId}` | member | any create field + `version` (set `dayDate` to move between days / to Ideas with `"dayDate": null`) | `EventDetail` |
-| `PUT /events/{eventId}/attendees` | member | `{"userIds": []}` | `EventDetail` |
+| `PUT /events/{eventId}/attendees` | member | `{"userIds": []}` or `{"everyone": true}` | `EventDetail` |
 | `POST /events/{eventId}/attendees/me` · `DELETE …/me` | member | – | `204` ("I'm going" / "not going") |
 | `DELETE /events/{eventId}?deleteExpenses=false` | event creator or OWNER | – | `200 {"movedExpenseCount", "deletedExpenseCount", "deletedPhotoCount"}` |
 | `POST /events/{eventId}/photos` | member | `{"mediaId"}` | `201` photo |
 | `DELETE /events/{eventId}/photos/{photoId}` | uploader or OWNER | – | `204` |
 
 Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `endTime > startTime`; links must be `http(s)`; max 10 links.
+
+- **Fields.** `title` 1–120, `placeName` ≤ 120 (single line), `address` ≤ 300 and `notes` ≤ 4000 (may contain `\n`);
+  same text rules as §4/§6. `startTime`/`endTime` are `"HH:mm"` (seconds sent are dropped); `endTime` needs a
+  `startTime` and must be after it (field `endTime`). `lat` −90…90 and `lng` −180…180 come together (else `400` on the
+  missing one) and are rounded to 6 decimals. Links: at most 10 (field `links`); `url` is an absolute `http`/`https`
+  URL with a host, ≤ 2048 (field `links[i].url`); `label` optional, ≤ 60, single line. `dayDate` outside the plan →
+  `422 EVENT_OUTSIDE_PLAN_DATES` with `details.startDate`/`details.endDate` (the plan's).
+- **Who's going.** `everyoneGoing: true` (the default) = every ACTIVE member; `attendees` is then empty. Otherwise
+  exactly the listed people go — possibly nobody. `attendeeCount` counts ACTIVE members going; listed people who
+  left the plan stay in `attendees` with `isFormerMember: true` but are not counted. Create: `attendeeIds` absent or
+  `null` = everyone, a list = exactly those. PATCH: `"attendeeIds": null` = everyone. `PUT …/attendees`: exactly one of
+  `{"everyone": true}` and `{"userIds": [...]}` (else `400`, field `userIds`). Anyone not an ACTIVE member →
+  `422 PARTICIPANT_NOT_MEMBER` with `details.userIds`. "I'm going" while everyone goes changes nothing; "not going"
+  while everyone goes lists every other ACTIVE member. Attendance changes never change `version`.
+- **PATCH** needs `version` (`400`, field `version`); stale → `409 VERSION_CONFLICT` with `details.currentVersion`.
+  `title` cannot be cleared; `null` clears the other fields (`"links": null` = no links). Sending current values keeps
+  `version`.
+- **Delete** (soft): the event disappears (`404 EVENT_NOT_FOUND`) and its photos are removed. Its expenses move to plan
+  level, or are deleted with `deleteExpenses=true`. Anyone else → `403 FORBIDDEN`.
+- **Access.** Event endpoints check membership through the event's plan: unknown or deleted event →
+  `404 EVENT_NOT_FOUND`; deleted plan → `404 PLAN_NOT_FOUND`; not an ACTIVE member → `403 NOT_PLAN_MEMBER`.
+- **Not yet served:** `photos`, the photo endpoints (with the media module), and `expenses` / `expenseTotal` (with the
+  expense module; until then the delete counts for expenses are `0`). Plan `PATCH` refuses date changes that would
+  leave events outside the plan (`422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`; Ideas never count).
 
 ## 8. Expenses, balances, settlements
 
@@ -386,7 +412,7 @@ caller leaves or is removed, the server drops their plan subscriptions.
 | 410 | `OTP_EXPIRED`, `INVITE_EXPIRED`, `INVITE_REVOKED`, `PLAN_PURGED` | |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | Same key, different request |
 | 422 | `CONFIRMATION_MISMATCH` | Typed plan title doesn't match |
-| 422 | `SPLIT_SUM_MISMATCH`, `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER` | Expense split problems |
+| 422 | `SPLIT_SUM_MISMATCH`, `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER` | Expense split problems; `PARTICIPANT_NOT_MEMBER` also for event attendees (§7) |
 | 422 | `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL` | FX / currency problems (`CURRENCY_MISMATCH`: a rate sent for a plan-currency expense, or a settlement not in the plan currency) |
 | 422 | `SETTLEMENT_EXCEEDS_BALANCE` | Paying more than owed |
 | 422 | `MEDIA_NOT_READY` | Upload not completed |
