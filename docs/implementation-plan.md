@@ -6,7 +6,7 @@
 **Decisions confirmed:**
 | Topic | Decision |
 |---|---|
-| Backend build | Gradle Kotlin DSL (`build.gradle.kts`), Java 21, Spring Boot 3.4.x, Spring Modulith |
+| Backend build | Gradle 9 Kotlin DSL (`build.gradle.kts`), Java 21, Spring Boot **4.2** (3.x no longer offered by Spring Initializr at implementation time), Spring Modulith 2.2 |
 | Debt model | **Strict pairwise** — only people who shared an expense owe each other; nets A↔B per pair |
 | Currency | **FX snapshot per expense** — each expense row stores original amount (minor) + original currency, the exact FX rate used (+ source MANUAL/SUGGESTED, as-of time), and the converted amount in plan-currency minor units. Past expenses/balances never change when market rates move. Rate is always user-editable in the Add Expense form, prefilled with a suggested rate when available |
 | Balances UI | Money tab shows **my overall net** at the top, then **every member** with my exact pairwise balance: `+€X` green (they owe me), `−€X` red (I owe them), `€0.00` grey (settled) |
@@ -123,7 +123,7 @@ All ids `UUID` (v7 generated in app), timestamps `timestamptz`, money `BIGINT` +
 | Hot reads | Redis caches: FX suggested rates (1h), OTP rate limits; balances are **not** cached (the aggregate is cheap and always correct) |
 | Purge | `@Scheduled` nightly job hard-deletes plans past `purge_after` in batches (cascades via FK `ON DELETE CASCADE` on child tables) and deletes their S3 objects |
 
-**Integrity at the DB level:** FKs on every reference, `CHECK (amount_minor > 0)`, `CHECK (end_date >= start_date)`, `CHECK (from_user <> to_user)`, unique `(sender_id, client_msg_id)`, `@Version` columns, and an integration test asserting `SUM(share_minor) = expenses.amount_minor` for every expense.
+**Integrity at the DB level:** FKs on every reference, `CHECK (amount_minor > 0)`, `CHECK (end_date >= start_date)`, `CHECK (from_user <> to_user)`, unique `(sender_id, client_msg_id)`, `@Version` columns, composite FKs tying payer/participants/settlement parties to `plan_members` and stored amounts to the plan currency (locks the currency once money exists), a unique index allowing one PENDING settlement per pair, and `source_event_id` dedupe for SYSTEM chat messages. The split-sum invariant (`SUM(share_minor) = expenses.amount_minor`) is enforced in `ExpenseService` and asserted by its Phase 3 integration test (`ExpenseControllerIT`). Phase 1 verifies the schema rules in `DatabaseSchemaIT`.
 
 ---
 

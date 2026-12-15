@@ -1,0 +1,5 @@
+#include "Shared.xcconfig"
+
+// Production backend. Placeholder domain until hosting is decided (implementation plan §8).
+API_BASE_URL = https:/$()/api.ppt.app/api/v1
+WEBSOCKET_URL = wss:/$()/api.ppt.app/ws

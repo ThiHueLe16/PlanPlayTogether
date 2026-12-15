@@ -1,0 +1,24 @@
+# Local development against docker-compose.yml. Activated by `./gradlew bootRun` (see build.gradle.kts).
+# Values match .env.example; environment variables still win if set. NEVER activate this profile in production.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/planplaytogether}
+    username: ${POSTGRES_USER:ppt}
+    password: ${POSTGRES_PASSWORD:ppt_dev_password}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}       # mailpit
+
+ppt:
+  public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-bytes-long}
+  s3:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    bucket: ${S3_BUCKET:ppt-media}
+    access-key: ${MINIO_ROOT_USER:ppt_minio}
+    secret-key: ${MINIO_ROOT_PASSWORD:ppt_minio_password}
+    path-style-access: true

@@ -1,0 +1,95 @@
+# Base configuration. Secrets and connection details have NO defaults here on purpose: a deploy that forgets
+# one fails at startup instead of running with a known value. Local values live in application-dev.yml
+# (bootRun activates the "dev" profile).
+spring:
+  application:
+    name: planplaytogether
+
+  datasource:
+    url: ${DB_URL}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:20}
+      minimum-idle: 5
+      connection-timeout: 5000
+      # Server-side guard against runaway queries.
+      connection-init-sql: SET statement_timeout = '5s'
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks it matches.
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+        default_batch_fetch_size: 50
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    # The pool's 5s statement_timeout must not cut off long index builds or backfills in migrations.
+    init-sqls: SET statement_timeout = 0
+
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+
+  mail:
+    host: ${MAIL_HOST}
+    port: ${MAIL_PORT:587}
+
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,modulith
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui
+
+# Application settings (bound to @ConfigurationProperties classes as features are built).
+ppt:
+  public-base-url: ${PUBLIC_BASE_URL}
+  invite-base-url: ${INVITE_BASE_URL:https://ppt.app/i}
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-ttl: 15m
+    refresh-token-ttl: 30d
+  otp:
+    ttl: 10m
+    max-attempts: 5
+    max-sends-per-window: 3
+    send-window: 15m
+  s3:
+    endpoint: ${S3_ENDPOINT}
+    region: ${S3_REGION:us-east-1}
+    bucket: ${S3_BUCKET}
+    access-key: ${S3_ACCESS_KEY}
+    secret-key: ${S3_SECRET_KEY}
+    path-style-access: ${S3_PATH_STYLE:false}
+    upload-url-ttl: 10m
+    download-url-ttl: 15m
+    max-image-bytes: 10485760
+  plans:
+    restore-window: 30d
+  fx:
+    provider-base-url: https://api.frankfurter.dev/v1
+    cache-ttl: 1h
