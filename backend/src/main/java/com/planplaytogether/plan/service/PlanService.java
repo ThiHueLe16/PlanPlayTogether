@@ -4,6 +4,7 @@ import com.planplaytogether.common.error.ConstraintViolations;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.pagination.CursorPage;
+import com.planplaytogether.common.pagination.InstantIdCursor;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanRole;
@@ -78,10 +79,10 @@ public class PlanService {
         Limit fetch = Limit.of(limit + 1);   // one extra row tells whether another page exists
         List<PlanCardRow> rows = cursor == null || cursor.isBlank()
                 ? plans.findMyPlansFirstPage(userId, fetch)
-                : afterCursor(userId, PlanListCursor.decode(cursor), fetch);
+                : afterCursor(userId, InstantIdCursor.decode(cursor), fetch);
         boolean more = rows.size() > limit;
         List<PlanCardRow> page = more ? rows.subList(0, limit) : rows;
-        String next = more ? new PlanListCursor(page.getLast().joinedAt(), page.getLast().id()).encode() : null;
+        String next = more ? new InstantIdCursor(page.getLast().joinedAt(), page.getLast().id()).encode() : null;
         return new CursorPage<>(views.summaries(userId, page), next);
     }
 
@@ -152,8 +153,8 @@ public class PlanService {
         return views.detail(userId, planId, PlanRole.OWNER);
     }
 
-    private List<PlanCardRow> afterCursor(UUID userId, PlanListCursor cursor, Limit fetch) {
-        return plans.findMyPlansAfter(userId, cursor.joinedAt(), cursor.planId(), fetch);
+    private List<PlanCardRow> afterCursor(UUID userId, InstantIdCursor cursor, Limit fetch) {
+        return plans.findMyPlansAfter(userId, cursor.at(), cursor.id(), fetch);
     }
 
     private void rejectOrphanedEvents(UUID planId, LocalDate start, LocalDate end) {

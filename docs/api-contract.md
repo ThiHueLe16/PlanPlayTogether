@@ -15,7 +15,7 @@ document; change it in the same commit as any API change. The generated `docs/op
 | Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. Only currencies on the server's fixed allowlist (`CurrencyMinorUnits`, mirrored on iOS) are accepted, else `400 VALIDATION_FAILED`; their exponents (JPY 0, EUR 2, KWD 3 …) never change. |
 | Exchange rates | Decimal **string** with up to 8 decimals: `"0.00620000"`. Meaning: 1 unit of `from` = rate × `to`. |
 | Auth | `Authorization: Bearer <accessToken>` on every endpoint except those marked **public** |
-| Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**. Same key + same body within 24h replays the first response; same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → `409 REQUEST_IN_PROGRESS` (retry shortly) |
+| Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**: required, 1–100 visible ASCII characters (a UUID is recommended), else `400 VALIDATION_FAILED` (field `Idempotency-Key`). Keys are per user. Same key + same body within 24h replays the first **successful** response with the header `Idempotent-Replayed: true` (same JSON; key order may differ); same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → the server waits up to 3 s for it, then replays its answer or returns `409 REQUEST_IN_PROGRESS` (retry shortly). Failed requests (any non-2xx) are not stored, so the key may be retried with a corrected body. A replay returns the stored answer without re-checking access (the caller already received it). Bodies of (idem) requests are limited to 256 KB (`400`, field `body`) |
 | Optimistic locking | Updatable resources carry `version`. PATCH bodies must include the `version` they were based on; mismatch → `409 VERSION_CONFLICT` |
 | Pagination | `?cursor=<opaque>&limit=<n>` → `{"items": [...], "nextCursor": "..."}`. `nextCursor` is omitted on the last page. Default `limit` 30, max 100 |
 | Plan scope | Any `/plans/{planId}/…`, `/events/…`, `/expenses/…`, `/settlements/…` call requires the caller to be an **ACTIVE** member of a **non-deleted** plan, else `403 NOT_PLAN_MEMBER` (deleted plans answer `404 PLAN_NOT_FOUND`). Exception: `POST /plans/{planId}/restore`, see §6 |
@@ -168,7 +168,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
   `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
   allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
 - **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
-  `unreadCount` is `0` and `myNetBalance` zero until chat and expenses ship; `coverUrl` is omitted until media ships.
+  `unreadCount` is `0` until chat ships; `coverUrl` is omitted until media ships.
 - **Not found vs not a member.** An unknown **or deleted** plan → `404 PLAN_NOT_FOUND`; an existing plan where the caller
   is not ACTIVE (never joined, LEFT, REMOVED) → `403 NOT_PLAN_MEMBER`; a member calling an OWNER-only endpoint →
   `403 FORBIDDEN`.
@@ -216,8 +216,8 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 // EventDetail = EventSummary +
 { "notes"?, "links": [{"label"?: "Menu", "url": "https://…"}],
   "attendees": [UserSummary] /* the listed people; empty when everyoneGoing */, "createdBy": UserSummary,
-  "photos": [{"id", "url", "thumbUrl", "uploadedBy": UserSummary, "createdAt"}],
-  "expenses": [ExpenseSummary] }
+  "photos": [{"id", "url", "thumbUrl", "uploadedBy": UserSummary, "createdAt"}] }
+// An event's expenses: GET /plans/{planId}/expenses?eventId=… (§8). expenseTotal = their sum, omitted when none.
 ```
 
 | Method & path | Who | Request | Response |
@@ -232,13 +232,11 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 | `POST /events/{eventId}/photos` | member | `{"mediaId"}` | `201` photo |
 | `DELETE /events/{eventId}/photos/{photoId}` | uploader or OWNER | – | `204` |
 
-Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `endTime > startTime`; links must be `http(s)`; max 10 links.
-
 - **Fields.** `title` 1–120, `placeName` ≤ 120 (single line), `address` ≤ 300 and `notes` ≤ 4000 (may contain `\n`);
   same text rules as §4/§6. `startTime`/`endTime` are `"HH:mm"` (seconds sent are dropped); `endTime` needs a
   `startTime` and must be after it (field `endTime`). `lat` −90…90 and `lng` −180…180 come together (else `400` on the
-  missing one) and are rounded to 6 decimals. Links: at most 10 (field `links`); `url` is an absolute `http`/`https`
-  URL with a host, ≤ 2048 (field `links[i].url`); `label` optional, ≤ 60, single line. `dayDate` outside the plan →
+  missing one) and are rounded to 6 decimals (at most 20 decimals may be sent). Links: at most 10 (field `links`); `url` is an absolute `http`/`https`
+  URL with a host and no user info (`https://a@b` is refused), ≤ 2048 (field `links[i].url`); `label` optional, ≤ 60, single line. `dayDate` outside the plan →
   `422 EVENT_OUTSIDE_PLAN_DATES` with `details.startDate`/`details.endDate` (the plan's).
 - **Who's going.** `everyoneGoing: true` (the default) = every ACTIVE member; `attendees` is then empty. Otherwise
   exactly the listed people go — possibly nobody. `attendeeCount` counts ACTIVE members going; listed people who
@@ -251,11 +249,12 @@ Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `en
   `title` cannot be cleared; `null` clears the other fields (`"links": null` = no links). Sending current values keeps
   `version`.
 - **Delete** (soft): the event disappears (`404 EVENT_NOT_FOUND`) and its photos are removed. Its expenses move to plan
-  level, or are deleted with `deleteExpenses=true`. Anyone else → `403 FORBIDDEN`.
+  level. With `deleteExpenses=true`, the expenses the caller may delete (§8: creator, payer or OWNER, and no former
+  member involved) are deleted instead and the rest still move; the counts say how many of each. Anyone but the event's
+  creator or the OWNER → `403 FORBIDDEN`.
 - **Access.** Event endpoints check membership through the event's plan: unknown or deleted event →
   `404 EVENT_NOT_FOUND`; deleted plan → `404 PLAN_NOT_FOUND`; not an ACTIVE member → `403 NOT_PLAN_MEMBER`.
-- **Not yet served:** `photos`, the photo endpoints (with the media module), and `expenses` / `expenseTotal` (with the
-  expense module; until then the delete counts for expenses are `0`). Plan `PATCH` refuses date changes that would
+- **Not yet served:** `photos` and the photo endpoints (with the media module). Plan `PATCH` refuses date changes that would
   leave events outside the plan (`422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`; Ideas never count).
 
 ## 8. Expenses, balances, settlements
@@ -275,13 +274,13 @@ Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `en
 | Method & path | Who | Request | Response |
 |---|---|---|---|
 | `GET /fx/suggested-rate?from=JPY&to=EUR` | any user | – | `200 {"from", "to", "rate": "0.00620000", "source": "ECB", "asOf"}` or `204` when no rate is available (client shows an empty, editable field) |
-| `GET /plans/{planId}/expenses?eventId=&cursor=` | member | – | page of `ExpenseSummary`, newest first |
+| `GET /plans/{planId}/expenses?eventId=&cursor=&limit=` | member | – | page of `ExpenseSummary`, newest first; `eventId` = only that event's expenses |
 | `POST /plans/{planId}/expenses` **(idem)** | member | see below | `201 ExpenseDetail` |
 | `GET /expenses/{expenseId}` | member | – | `ExpenseDetail` |
 | `PATCH /expenses/{expenseId}` | creator, payer or OWNER | same shape as create (all fields) + `version` | `ExpenseDetail` |
 | `DELETE /expenses/{expenseId}` | creator, payer or OWNER | – | `204` (soft delete) |
 | `GET /plans/{planId}/balances` | member | – | see below |
-| `GET /plans/{planId}/balances/with/{userId}` | member | – | `{"with": UserSummary, "net": Money, "items": [{"type": "EXPENSE"\|"SETTLEMENT", "id", "title", "date", "effect": Money /* signed, my view */}]}` — the audit trail behind one pairwise number |
+| `GET /plans/{planId}/balances/with/{userId}` | member | – | `{"with": UserSummary, "net": Money, "items": [{"type": "EXPENSE"\|"SETTLEMENT", "id", "title"?, "date", "effect": Money /* signed, my view */}]}` — the audit trail behind one pairwise number, newest first: every non-deleted expense where one paid and the other has a non-zero share, and every CONFIRMED settlement between the two (`title` = its note, `date` = when confirmed); `net` = sum of `effect`. `userId` must be or have been a member (`404 USER_NOT_FOUND`); yourself → `400` (field `userId`) |
 | `POST /plans/{planId}/settlements` **(idem)** | debtor | `{"toUserId", "amount": Money, "proofMediaId", "note"?}` | `201 Settlement` (`PENDING_CONFIRMATION`) |
 | `GET /plans/{planId}/settlements?status=` | member | – | `[Settlement]` |
 | `POST /settlements/{settlementId}/confirm` **(idem)** | creditor | – | `Settlement` (`CONFIRMED`) |
@@ -317,6 +316,14 @@ Server rules:
   `source: "SUGGESTED"` requires `asOf` (the provider's timestamp); `"MANUAL"` may omit it. `/fx/suggested-rate` always returns the
   provider rate already rounded half-even to 8 decimals (so echoing it back is always valid); for very small rates (e.g. VND→KWD)
   that limits precision to 8 decimals, and a rate that would round to 0 is answered with `204` (user enters a manual rate).
+- Fields: `title` 1–120 (single line, same text rules as §4); `original.amountMinor` 1…10^12; `original.currency` on the
+  allowlist (field `original.currency`); `fx.rate` format → field `fx.rate`, `SUGGESTED` without `asOf` → field
+  `fx.asOf`, `source: "NONE"` → field `fx.source`; `fx.asOf` is stored to the microsecond. `participants` ≤ 500, `shares` ≤ 10 000.
+  `receiptMediaId` is refused (`400`, field `receiptMediaId`) until the media module ships.
+- `PATCH` replaces the whole expense (absent optional fields are cleared, e.g. no `eventId` = plan level) and needs
+  `version` (`400`, field `version`); stale → `409 VERSION_CONFLICT` with `details.currentVersion`. Sending the current
+  values keeps `version`. Only the creator, the payer or the plan OWNER may change or delete (`403 FORBIDDEN`).
+- `participantCount` counts split rows; `myShare` is the caller's share. `eventTitle` is omitted once the event is deleted.
 - Errors: `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER`, `SPLIT_SUM_MISMATCH`, `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH` (fx given although the expense is in the plan currency), `AMOUNT_TOO_SMALL` (converted amount rounds to 0), `EVENT_NOT_FOUND` (eventId from another plan), `VALIDATION_FAILED`.
 
 ### Balances response
@@ -336,6 +343,7 @@ Server rules:
   "groupPairs": [ { "from": UserSummary, "to": UserSummary, "amount": Money } ]   // all non-zero pairs, for "others" view
 }
 ```
+`members` are ordered by user id (canonical order, see above); `groupPairs` by debtor, then creditor.
 Balances are strict pairwise: for each expense, every participant other than the payer owes the payer their share;
 per pair the two directions are netted; only `CONFIRMED` settlements reduce a pair. No re-routing via third parties.
 
@@ -345,6 +353,8 @@ that involves a former member can no longer change amount, payer, split or parti
 title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
 
 ### Settlement
+**Not yet served:** the settlement endpoints (they need proof uploads from the media module) and `GET /fx/suggested-rate`
+(fx module). Balances already count CONFIRMED settlements and show `pendingSettlementId`.
 ```jsonc
 { "id", "from": UserSummary, "to": UserSummary, "amount": Money, "proofUrl", "note"?,
   "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,

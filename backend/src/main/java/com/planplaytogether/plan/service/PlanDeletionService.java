@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PlanDeletionService {
+
+    private static final Logger log = LoggerFactory.getLogger(PlanDeletionService.class);
 
     /** {@code GET /plans/deleted} is not paged: the 30-day window keeps it short, this caps it. */
     static final int MAX_DELETED_LISTED = 100;
@@ -91,7 +95,7 @@ public class PlanDeletionService {
         Map<UUID, UserSummary> summaries = users.summariesOf(people);
         Set<UUID> active = members.findUserIds(planId, EnumSet.of(MemberStatus.ACTIVE));
         List<PlanDebtView> openBalances = debts.stream()
-                .filter(debt -> summaries.containsKey(debt.fromUserId()) && summaries.containsKey(debt.toUserId()))
+                .filter(debt -> knownPeople(summaries, debt))
                 .map(debt -> new PlanDebtView(person(summaries, active, debt.fromUserId()),
                         person(summaries, active, debt.toUserId()), Money.of(debt.amountMinor(), owner.currency())))
                 .toList();
@@ -178,6 +182,16 @@ public class PlanDeletionService {
     /** Microseconds, like timestamptz: the times answered now equal the ones read back later. */
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** FKs make a missing user impossible; if it ever happens, say so instead of silently hiding a balance. */
+    private static boolean knownPeople(Map<UUID, UserSummary> summaries, PlanDebt debt) {
+        boolean known = summaries.containsKey(debt.fromUserId()) && summaries.containsKey(debt.toUserId());
+        if (!known) {
+            log.warn("Open balance {} -> {} left out of the deletion preview: user not found", debt.fromUserId(),
+                    debt.toUserId());
+        }
+        return known;
     }
 
     private static UserSummary person(Map<UUID, UserSummary> summaries, Set<UUID> active, UUID userId) {

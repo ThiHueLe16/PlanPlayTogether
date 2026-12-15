@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OptimisticLock;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
@@ -66,6 +67,8 @@ public class ItineraryEvent {
     @Column(nullable = false)
     private List<EventLink> links;
 
+    /** Attendance is changed by many people: never bumps {@code version} (no conflict with a concurrent PATCH). */
+    @OptimisticLock(excluded = true)
     @Column(name = "everyone_attends", nullable = false)
     private boolean everyoneAttends;
 
@@ -78,6 +81,7 @@ public class ItineraryEvent {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @OptimisticLock(excluded = true)
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -130,7 +134,7 @@ public class ItineraryEvent {
     }
 
     public EventContent content() {
-        return new EventContent(title, placeName, address, lat, lng, notes, links);
+        return new EventContent(title, placeName, address, lat, lng, notes, List.copyOf(links));
     }
 
     public boolean isDeleted() {

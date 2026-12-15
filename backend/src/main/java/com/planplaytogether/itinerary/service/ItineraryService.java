@@ -31,7 +31,7 @@ public class ItineraryService {
             days.put(day, new ArrayList<>());
         }
         List<EventSummaryView> ideas = new ArrayList<>();
-        for (EventSummaryView event : views.summariesOf(planId)) {   // already in day order
+        for (EventSummaryView event : views.summariesOf(planId, plan.currency())) {   // already in day order
             if (event.dayDate() == null) {
                 ideas.add(event);
             } else {

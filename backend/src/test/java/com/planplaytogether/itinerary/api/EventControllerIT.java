@@ -83,6 +83,17 @@ class EventControllerIT extends ApiTestSupport {
     }
 
     @Test
+    void linksAreStoredAsAJsonArrayOfLabelAndUrl() throws Exception {
+        TestUser owner = newUser();
+        UUID planId = createPlan(owner);
+        UUID eventId = eventId(createEvent(owner, planId,
+                "{\"title\":\"A\",\"links\":[{\"label\":\"Menu\",\"url\":\"https://example.com/m\"}]}"));
+
+        String stored = jdbc.queryForObject("SELECT links::text FROM itinerary_events WHERE id = ?", String.class, eventId);
+        assertThat(stored).isEqualTo("[{\"url\": \"https://example.com/m\", \"label\": \"Menu\"}]");
+    }
+
+    @Test
     void dayMustBeWithinThePlan() throws Exception {
         TestUser owner = newUser();
         UUID planId = createPlan(owner);   // 2026-12-12 .. 2026-12-14
@@ -290,6 +301,27 @@ class EventControllerIT extends ApiTestSupport {
         getAs(owner, "/api/v1/events/" + eventId)
                 .andExpect(jsonPath("$.everyoneGoing").value(false))
                 .andExpect(jsonPath("$.attendees[*].id").value(contains(owner.id().toString())));
+    }
+
+    @Test
+    void attendanceRacingAPatchDoesNotConflictWithIt() throws Exception {
+        TestUser owner = newUser();
+        TestUser anna = newUser();
+        UUID planId = createPlan(owner);
+        join(owner, planId, anna);
+        UUID eventId = eventId(createEvent(owner, planId, "{\"title\":\"Dinner\"}"));
+
+        List<Integer> statuses = inParallel(List.<Callable<Integer>>of(
+                () -> patchAs(owner, "/api/v1/events/" + eventId, "{\"title\":\"Late dinner\",\"version\":0}")
+                        .andReturn().getResponse().getStatus(),
+                () -> deleteAs(anna, "/api/v1/events/" + eventId + "/attendees/me").andReturn().getResponse().getStatus()));
+
+        assertThat(statuses).containsExactly(200, 204);
+        getAs(owner, "/api/v1/events/" + eventId)
+                .andExpect(jsonPath("$.title").value("Late dinner"))
+                .andExpect(jsonPath("$.everyoneGoing").value(false))
+                .andExpect(jsonPath("$.attendees[*].id").value(contains(owner.id().toString())))
+                .andExpect(jsonPath("$.version").value(1));
     }
 
     @Test

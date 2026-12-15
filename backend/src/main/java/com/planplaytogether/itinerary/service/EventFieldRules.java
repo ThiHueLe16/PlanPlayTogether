@@ -32,6 +32,7 @@ final class EventFieldRules {
     static final int LINK_LABEL_MAX = 60;
     static final int LINK_URL_MAX = 2048;
     private static final int COORDINATE_SCALE = 6;
+    private static final int MAX_INPUT_SCALE = 20;
 
     private EventFieldRules() {
     }
@@ -80,11 +81,15 @@ final class EventFieldRules {
         if (value == null) {
             return null;
         }
-        BigDecimal rounded = value.setScale(COORDINATE_SCALE, RoundingMode.HALF_EVEN);
-        if (rounded.abs().compareTo(BigDecimal.valueOf(max)) > 0) {
+        // Range and scale BEFORE rounding: JSON allows "1e-999999999", and setScale on that would build a number with a
+        // billion digits (a one-request denial of service). compareTo is cheap for such values.
+        if (value.abs().compareTo(BigDecimal.valueOf(max)) > 0) {
             throw DomainException.invalidField(field, "must be between -" + max + " and " + max);
         }
-        return rounded;
+        if (value.scale() > MAX_INPUT_SCALE) {
+            throw DomainException.invalidField(field, "has too many decimals");
+        }
+        return value.setScale(COORDINATE_SCALE, RoundingMode.HALF_EVEN);
     }
 
     private static List<EventLink> links(List<EventLink> raw) {
@@ -107,13 +112,14 @@ final class EventFieldRules {
         return links;
     }
 
-    /** Absolute http(s) URL with a host, no spaces/control characters, at most 2048 characters. */
+    /** Absolute http(s) URL with a host and no userinfo, no spaces/control characters, at most 2048 characters. */
     private static String url(String raw, String field) {
         String text = TextInput.requiredLine(raw, field, LINK_URL_MAX);
         try {
             URI uri = new URI(text);
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-            if (!(scheme.equals("http") || scheme.equals("https")) || uri.getHost() == null) {
+            // userinfo ("https://bank.example@evil.example") makes a link look like another site: refused
+            if (!(scheme.equals("http") || scheme.equals("https")) || uri.getHost() == null || uri.getRawUserInfo() != null) {
                 throw DomainException.invalidField(field, "must be an http or https link");
             }
             return text;

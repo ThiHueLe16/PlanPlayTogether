@@ -53,6 +53,7 @@ public class PlanPurgeRepository {
      */
     public void hardDelete(DuePlan plan, Instant now) {
         jdbc.execute("SET CONSTRAINTS ALL DEFERRED");
+        jdbc.execute("SET LOCAL lock_timeout = '5s'");   // a long transaction on a child row fails this plan, not the job
         jdbc.update("""
                 INSERT INTO plan_tombstones (plan_id, deleted_by, purged_at) VALUES (?, ?, ?)
                 ON CONFLICT (plan_id) DO NOTHING""", plan.id(), plan.deletedBy(), Timestamp.from(now));

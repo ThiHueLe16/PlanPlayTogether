@@ -1,6 +1,6 @@
 package com.planplaytogether.plan.service;
 
-import static com.planplaytogether.plan.service.PlanRulesTestSupport.expectFieldError;
+import static com.planplaytogether.common.error.DomainAssertions.assertFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -18,30 +18,30 @@ class PlanFieldRulesTest {
 
     @Test
     void endBeforeStartIsAnEndDateError() {
-        expectFieldError(() -> PlanFieldRules.dates(START, START.minusDays(1)), "endDate");
+        assertFieldError(() -> PlanFieldRules.dates(START, START.minusDays(1)), "endDate");
     }
 
     @Test
     void planSpansAtMost366Days() {
         assertThatCode(() -> PlanFieldRules.dates(START, START.plusDays(365))).doesNotThrowAnyException();
-        expectFieldError(() -> PlanFieldRules.dates(START, START.plusDays(366)), "endDate");
+        assertFieldError(() -> PlanFieldRules.dates(START, START.plusDays(366)), "endDate");
     }
 
     @Test
     void currencyMustBeOnTheAllowlist() {
         assertThat(PlanFieldRules.currency(" JPY ")).isEqualTo("JPY");
-        expectFieldError(() -> PlanFieldRules.currency("eur"), "currency");
-        expectFieldError(() -> PlanFieldRules.currency("XXX"), "currency");
-        expectFieldError(() -> PlanFieldRules.currency(null), "currency");
+        assertFieldError(() -> PlanFieldRules.currency("eur"), "currency");
+        assertFieldError(() -> PlanFieldRules.currency("XXX"), "currency");
+        assertFieldError(() -> PlanFieldRules.currency(null), "currency");
     }
 
     @Test
     void textFieldsUseTheirLimitsAndNames() {
         assertThat(PlanFieldRules.title(" Trip ")).isEqualTo("Trip");
-        expectFieldError(() -> PlanFieldRules.title("x".repeat(101)), "title");
-        expectFieldError(() -> PlanFieldRules.destination("x".repeat(121)), "destination");
-        expectFieldError(() -> PlanFieldRules.destination("a\nb"), "destination");
+        assertFieldError(() -> PlanFieldRules.title("x".repeat(101)), "title");
+        assertFieldError(() -> PlanFieldRules.destination("x".repeat(121)), "destination");
+        assertFieldError(() -> PlanFieldRules.destination("a\nb"), "destination");
         assertThat(PlanFieldRules.description("a\nb")).isEqualTo("a\nb");
-        expectFieldError(() -> PlanFieldRules.description("x".repeat(2001)), "description");
+        assertFieldError(() -> PlanFieldRules.description("x".repeat(2001)), "description");
     }
 }

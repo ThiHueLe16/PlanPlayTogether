@@ -1,11 +1,11 @@
 package com.planplaytogether.itinerary.service;
 
+import static com.planplaytogether.common.error.DomainAssertions.assertFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
-import com.planplaytogether.common.error.FieldErrorDetail;
 import com.planplaytogether.itinerary.domain.EventContent;
 import com.planplaytogether.itinerary.domain.EventLink;
 import com.planplaytogether.itinerary.domain.EventSchedule;
@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -41,11 +42,20 @@ class EventFieldRulesTest {
 
     @Test
     void coordinatesComeInPairsAndWithinRange() {
-        expectFieldError(() -> content(new BigDecimal("1"), null), "lng");
-        expectFieldError(() -> content(null, new BigDecimal("1")), "lat");
-        expectFieldError(() -> content(new BigDecimal("90.000001"), BigDecimal.ZERO), "lat");
+        assertFieldError(() -> content(new BigDecimal("1"), null), "lng");
+        assertFieldError(() -> content(null, new BigDecimal("1")), "lat");
+        assertFieldError(() -> content(new BigDecimal("90.000001"), BigDecimal.ZERO), "lat");
         assertThat(content(new BigDecimal("-90"), new BigDecimal("180")).lng()).isEqualByComparingTo("180");
-        expectFieldError(() -> content(BigDecimal.ZERO, new BigDecimal("-180.000001")), "lng");
+        assertFieldError(() -> content(BigDecimal.ZERO, new BigDecimal("-180.000001")), "lng");
+    }
+
+    @Test
+    @Timeout(2)
+    void hugeExponentsAreRefusedWithoutBuildingTheNumber() {
+        assertFieldError(() -> content(new BigDecimal("1e-999999999"), BigDecimal.ZERO), "lat");
+        assertFieldError(() -> content(BigDecimal.ZERO, new BigDecimal("1e999999999")), "lng");
+        assertFieldError(() -> content(new BigDecimal("-1e999999999"), BigDecimal.ZERO), "lat");
+        assertThat(content(new BigDecimal("1e-20"), BigDecimal.ZERO).lat()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -57,18 +67,18 @@ class EventFieldRulesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ftp://example.com", "javascript:alert(1)", "https://", "example.com", "https://exa mple.com",
-            "mailto:a@example.com", "https:///path"})
+            "mailto:a@example.com", "https:///path", "https://bank.example@evil.example/login", "https://user:pw@example.com"})
     void otherLinksAreRefused(String url) {
-        expectFieldError(() -> links(new EventLink(null, url)), "links[0].url");
+        assertFieldError(() -> links(new EventLink(null, url)), "links[0].url");
     }
 
     @Test
     void atMostTenLinksAndNoNullEntries() {
         EventLink ok = new EventLink(null, "https://example.com");
         assertThat(links(Collections.nCopies(10, ok).toArray(EventLink[]::new))).hasSize(10);
-        expectFieldError(() -> links(Collections.nCopies(11, ok).toArray(EventLink[]::new)), "links");
-        expectFieldError(() -> links(ok, null), "links[1]");
-        expectFieldError(() -> links(new EventLink("x".repeat(61), "https://example.com")), "links[0].label");
+        assertFieldError(() -> links(Collections.nCopies(11, ok).toArray(EventLink[]::new)), "links");
+        assertFieldError(() -> links(ok, null), "links[1]");
+        assertFieldError(() -> links(new EventLink("x".repeat(61), "https://example.com")), "links[0].label");
     }
 
     @Test
@@ -78,8 +88,8 @@ class EventFieldRulesTest {
         assertThat(schedule.startTime()).isEqualTo(LocalTime.of(9, 0));
         assertThat(schedule.endTime()).isEqualTo(LocalTime.of(10, 30));
 
-        expectFieldError(() -> EventFieldRules.schedule(new EventSchedule(null, null, LocalTime.NOON), PLAN), "endTime");
-        expectFieldError(() -> EventFieldRules.schedule(
+        assertFieldError(() -> EventFieldRules.schedule(new EventSchedule(null, null, LocalTime.NOON), PLAN), "endTime");
+        assertFieldError(() -> EventFieldRules.schedule(
                 new EventSchedule(null, LocalTime.of(12, 0, 10), LocalTime.of(12, 0, 50)), PLAN), "endTime");
     }
 
@@ -100,12 +110,4 @@ class EventFieldRulesTest {
         return EventFieldRules.content("Dinner", null, null, null, null, null, java.util.Arrays.asList(links)).links();
     }
 
-    private static void expectFieldError(Runnable call, String field) {
-        assertThatThrownBy(call::run).isInstanceOfSatisfying(DomainException.class, ex -> {
-            assertThat(ex.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
-            @SuppressWarnings("unchecked")
-            List<FieldErrorDetail> errors = (List<FieldErrorDetail>) ex.details().get("fieldErrors");
-            assertThat(errors).extracting(FieldErrorDetail::field).containsExactly(field);
-        });
-    }
 }

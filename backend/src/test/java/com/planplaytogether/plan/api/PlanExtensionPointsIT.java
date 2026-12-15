@@ -26,8 +26,8 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
 /**
- * Plan behaviour that depends on modules not built yet (expense, itinerary, chat, media), through the extension points
- * plan declares. They are mocked here; unstubbed calls answer empty lists/maps (= nothing there, all settled).
+ * Plan behaviour that depends on other modules (expense, itinerary, chat, media) through the extension points plan
+ * declares. They are mocked here; unstubbed calls answer empty lists/maps (= nothing there, all settled).
  */
 @RecordApplicationEvents
 class PlanExtensionPointsIT extends ApiTestSupport {
@@ -35,7 +35,8 @@ class PlanExtensionPointsIT extends ApiTestSupport {
     @MockitoBean
     private PlanBalances balances;
 
-    @MockitoBean
+    /** One of several counters (expense and chat report their own kinds); this one stands in for itinerary. */
+    @MockitoBean(name = "itineraryContentCounter")
     private PlanContentCounter contentCounter;
 
     @MockitoBean

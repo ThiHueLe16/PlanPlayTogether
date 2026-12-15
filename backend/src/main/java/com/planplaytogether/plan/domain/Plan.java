@@ -126,7 +126,7 @@ public class Plan {
         this.deletedAt = at;
         this.deletedBy = deletedBy;
         this.purgeAfter = at.plus(restoreWindow);
-        this.updatedAt = now;
+        this.updatedAt = at;
     }
 
     /** Back from the restore window: clears the deletion columns together (CHECK {@code plans_deletion_state}). */

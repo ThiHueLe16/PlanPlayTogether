@@ -3,6 +3,7 @@ package com.planplaytogether.itinerary.service;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.itinerary.EventExpenseLinks;
+import com.planplaytogether.itinerary.EventExpenseOutcome;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
 import com.planplaytogether.itinerary.domain.EventContent;
 import com.planplaytogether.itinerary.domain.EventSchedule;
@@ -14,7 +15,6 @@ import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanMembershipQuery;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,14 +74,14 @@ public class EventService {
         if (going != null) {
             attendees.replace(event.getId(), going);
         }
-        return views.detail(planId, event.getId());
+        return views.detail(planId, plan.currency(), event.getId());
     }
 
     @Transactional(readOnly = true)
     public EventDetailView detail(UUID eventId, UUID userId) {
         UUID planId = events.findPlanId(eventId).orElseThrow(EventService::notFound);
-        access.requireActiveMember(planId, userId);
-        return views.detail(planId, eventId);
+        PlanAccess plan = access.requireActiveMember(planId, userId);
+        return views.detail(planId, plan.currency(), eventId);
     }
 
     /** Any member; {@code version} must match ({@code 409 VERSION_CONFLICT} with {@code details.currentVersion}). */
@@ -117,17 +117,17 @@ public class EventService {
         if (changes.attendeeIds() != null) {
             setGoing(event, changes.attendeeIds().map(ids -> activeMembersOnly(planId, ids)).orElse(null));
         }
-        return views.detail(planId, eventId);
+        return views.detail(planId, plan.currency(), eventId);
     }
 
     /** {@code everyone == true} → everyone is going; else exactly {@code userIds} (may be empty = nobody). */
     @Transactional
     public EventDetailView setAttendees(UUID eventId, UUID userId, boolean everyone, List<UUID> userIds) {
         UUID planId = events.findPlanId(eventId).orElseThrow(EventService::notFound);
-        access.lockForContentChange(planId, userId);
+        PlanAccess plan = access.lockForContentChange(planId, userId);
         ItineraryEvent event = events.findActiveForUpdate(eventId).orElseThrow(EventService::notFound);
         setGoing(event, everyone ? null : activeMembersOnly(planId, userIds));
-        return views.detail(planId, eventId);
+        return views.detail(planId, plan.currency(), eventId);
     }
 
     /** "I'm going": nothing to do while everyone is going. */
@@ -158,7 +158,7 @@ public class EventService {
 
     /**
      * The event's creator or the plan OWNER. Soft delete; its photos are removed; its expenses move to plan level, or
-     * are deleted with {@code deleteExpenses} (expense module, {@link EventExpenseLinks}).
+     * with {@code deleteExpenses} those the caller may delete are deleted (expense module, {@link EventExpenseLinks}).
      */
     @Transactional
     public EventDeletionView delete(UUID eventId, UUID userId, boolean deleteExpenses) {
@@ -170,18 +170,17 @@ public class EventService {
         }
 
         EventExpenseLinks links = expenseLinks.getIfAvailable();
-        int moved = links == null || deleteExpenses ? 0 : links.detachFromEvent(planId, eventId);
-        int deleted = links == null || !deleteExpenses ? 0 : links.deleteForEvent(planId, eventId, userId);
+        EventExpenseOutcome expenses = links == null ? EventExpenseOutcome.NONE
+                : links.releaseExpenses(planId, eventId, userId, deleteExpenses);
         List<UUID> photoMediaIds = photos.deleteForEvent(eventId);
         event.softDelete(clock.instant());
         publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId, photoMediaIds));
-        return new EventDeletionView(moved, deleted, photoMediaIds.size());
+        return new EventDeletionView(expenses.moved(), expenses.deleted(), photoMediaIds.size());
     }
 
-    /** {@code going == null}: everyone; else exactly these people. The mode is a bulk update: no version bump. */
+    /** {@code going == null}: everyone; else exactly these people. Never bumps {@code version} (see the entity). */
     private void setGoing(ItineraryEvent event, Set<UUID> going) {
-        Instant now = clock.instant();
-        events.setEveryoneAttends(event.getId(), going == null, now);
+        event.setEveryoneAttends(going == null, clock.instant());
         attendees.replace(event.getId(), going == null ? Set.of() : going);
     }
 
