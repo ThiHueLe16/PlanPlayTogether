@@ -189,6 +189,20 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
   revoked → `410 INVITE_REVOKED`; expired or used up (`useCount` = `maxUses`) → `410 INVITE_EXPIRED`. For a caller who
   is already an ACTIVE member, preview (`alreadyMember: true`) and accept succeed without these checks and accept takes
   no use. Concurrent accepts never exceed `maxUses`. `inviter.isFormerMember` is `true` when the inviter has since left.
+- **Deletion preview.** Counts are what the plan currently holds (soft-deleted items excluded): events, event photos,
+  expenses, chat messages. `openBalances` lists every open pairwise balance once, debtor → creditor, `amount` > 0 in the
+  plan currency; people who left are marked `isFormerMember`. Open balances are shown, they do **not** block deletion.
+- **`DELETE /plans/{planId}`:** `confirmTitle` is required (`400`, field `confirmTitle`) and must equal the title
+  exactly — case-sensitive, surrounding spaces ignored — else `422 CONFIRMATION_MISMATCH`. Memberships are left as they
+  are; the plan disappears for everyone (`404 PLAN_NOT_FOUND`, also for its invites) and `purgeAfter` = `deletedAt` + 30
+  days. The last ACTIVE member leaving deletes the plan the same way, with that member as `deleted_by`.
+- **`GET /plans/deleted`:** only plans still inside their window (`purgeAfter` in the future), newest deletion first.
+- **Restore.** Anyone other than `deleted_by` → `404 PLAN_NOT_FOUND`. `purgeAfter` reached → `410 PLAN_PURGED`, also
+  before the purge job has run. After the purge the server remembers the plan id for 90 days and keeps answering
+  `deleted_by` with `410 PLAN_PURGED` (everyone else `404`). Restoring a plan that is not deleted answers like
+  `GET /plans/{planId}` (a retried restore succeeds). Apart from the previous OWNER becoming MEMBER, other members are unchanged by a restore.
+- **Purge.** A daily job hard-deletes plans past `purgeAfter` with all their content (events, photos, chat, expenses,
+  settlements, invites, media files). It cannot be undone.
 
 ## 7. Itinerary
 

@@ -111,6 +111,9 @@ ppt:
   plans:
     restore-window: 30d
     invite-base-url: ${INVITE_BASE_URL:https://ppt.app/i}   # invite URL = <base>/<token>
+    purge-cron: "0 30 3 * * *"       # PlanPurgeJob, daily 03:30 UTC; "-" disables it
+    purge-batch-size: 200            # plans purged per run at most (one transaction each)
+    tombstone-retention: 90d         # how long restore answers 410 PLAN_PURGED instead of 404
   fx:
     provider-base-url: https://api.frankfurter.dev/v1
     cache-ttl: 1h

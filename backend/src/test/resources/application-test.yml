@@ -27,6 +27,8 @@ ppt:
     access-key: test
     secret-key: test-secret
     path-style-access: true
+  plans:
+    purge-cron: "-"   # tests call PlanPurgeService directly
 
 # API docs only in dev/test (off in the base config).
 springdoc:

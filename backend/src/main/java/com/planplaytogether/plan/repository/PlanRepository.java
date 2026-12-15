@@ -34,6 +34,14 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
             from Plan p where p.id = :planId and p.deletedAt is null""")
     Optional<PlanDetailRow> findDetail(UUID planId);
 
+    /** Plans the user deleted that are still restorable, newest deletion first ({@code plans_deleted_by_idx}). */
+    @Query("""
+            select new com.planplaytogether.plan.repository.DeletedPlanRow(p.id, p.title, p.deletedAt, p.purgeAfter)
+            from Plan p
+            where p.deletedBy = :userId and p.deletedAt is not null and p.purgeAfter > :now
+            order by p.deletedAt desc""")
+    List<DeletedPlanRow> findRestorableDeletedBy(UUID userId, Instant now);
+
     @Query("""
             select new com.planplaytogether.plan.repository.PlanCardRow(
                 p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, m.joinedAt)

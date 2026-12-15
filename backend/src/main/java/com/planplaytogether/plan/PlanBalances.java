@@ -20,4 +20,7 @@ public interface PlanBalances {
 
     /** Every non-zero pairwise balance of the member in the plan; empty = may leave / be removed. */
     List<OpenBalance> openBalances(UUID planId, UUID userId);
+
+    /** Every open pairwise balance of the plan, each pair once in the direction of the debt (deletion preview). */
+    List<PlanDebt> openDebts(UUID planId);
 }

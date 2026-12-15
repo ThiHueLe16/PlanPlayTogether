@@ -126,6 +126,14 @@ public class Plan {
         this.updatedAt = now;
     }
 
+    /** Back from the restore window: clears the deletion columns together (CHECK {@code plans_deletion_state}). */
+    public void restore(Instant now) {
+        this.deletedAt = null;
+        this.deletedBy = null;
+        this.purgeAfter = null;
+        this.updatedAt = now;
+    }
+
     public boolean isDeleted() {
         return deletedAt != null;
     }
@@ -160,5 +168,17 @@ public class Plan {
 
     public long getVersion() {
         return version;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public UUID getDeletedBy() {
+        return deletedBy;
+    }
+
+    public Instant getPurgeAfter() {
+        return purgeAfter;
     }
 }

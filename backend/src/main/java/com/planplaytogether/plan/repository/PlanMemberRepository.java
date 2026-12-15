@@ -37,6 +37,12 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
             from PlanMember m where m.key.planId = :planId and m.key.userId = :userId""")
     Optional<MembershipStateRow> findState(UUID planId, UUID userId);
 
+    @Query("""
+            select m from PlanMember m
+            where m.key.planId = :planId and m.role = com.planplaytogether.plan.PlanRole.OWNER
+              and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
+    Optional<PlanMember> findActiveOwner(UUID planId);
+
     @Query("select m.key.userId from PlanMember m where m.key.planId = :planId and m.status in :statuses")
     Set<UUID> findUserIds(UUID planId, Collection<MemberStatus> statuses);
 

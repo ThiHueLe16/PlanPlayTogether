@@ -117,7 +117,16 @@ abstract class PlanApiTestSupport {
         return mvc.perform(delete(url).header("Authorization", "Bearer " + user.token()));
     }
 
-    protected static void expectError(ResultActions result, int status, String code) throws Exception {
+    protected ResultActions deletePlan(TestUser user, UUID planId, String confirmTitle) throws Exception {
+        return deleteWithBody(user, planId, "{\"confirmTitle\":\"" + confirmTitle + "\"}");
+    }
+
+    protected ResultActions deleteWithBody(TestUser user, UUID planId, String json) throws Exception {
+        return mvc.perform(delete("/api/v1/plans/" + planId).header("Authorization", "Bearer " + user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+        protected static void expectError(ResultActions result, int status, String code) throws Exception {
         result.andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code));
     }
 
