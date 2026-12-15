@@ -12,7 +12,7 @@ document; change it in the same commit as any API change. The generated `docs/op
 | PATCH semantics | A field that is **absent** stays unchanged; a field sent as explicit **`null`** is cleared (e.g. `"dayDate": null` moves an event to Ideas). Required fields cannot be cleared (`400 VALIDATION_FAILED`) |
 | IDs | UUID strings (v7, time-ordered) |
 | Dates / times | `date`: `"2026-12-13"` · `time`: `"12:00"` (local to the plan, 24h) · `instant`: `"2026-12-13T11:00:00Z"` (UTC) |
-| Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. |
+| Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. Only currencies on the server's fixed allowlist (`CurrencyMinorUnits`, mirrored on iOS) are accepted, else `400 VALIDATION_FAILED`; their exponents (JPY 0, EUR 2, KWD 3 …) never change. |
 | Exchange rates | Decimal **string** with up to 8 decimals: `"0.00620000"`. Meaning: 1 unit of `from` = rate × `to`. |
 | Auth | `Authorization: Bearer <accessToken>` on every endpoint except those marked **public** |
 | Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**. Same key + same body within 24h replays the first response; same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → `409 REQUEST_IN_PROGRESS` (retry shortly) |
@@ -200,7 +200,16 @@ Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `en
 Server rules:
 - Converted amount = `round_half_even(original.amountMinor × rate × 10^(planExponent − originalExponent))`, computed once and stored with the rate (the FX snapshot). Later market changes never alter it.
 - EQUAL: remainder cents go one each to the first participants ordered by user id. SHARES: largest-remainder method, ties by user id.
-- Errors: `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER`, `SPLIT_SUM_MISMATCH`, `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH` (fx given for same currency), `AMOUNT_TOO_SMALL` (converted amount rounds to 0), `EVENT_NOT_FOUND` (eventId from another plan), `VALIDATION_FAILED`.
+  "Ordered by user id" always means the **canonical lower-case UUID string, compared lexicographically** (= unsigned
+  byte order = PostgreSQL uuid order; on iOS sort by `uuidString.lowercased()`). Example: €10.00 EQUAL over A, B, C → 334/333/333 (A lowest id).
+- Split fields must match the split type: EQUAL takes neither `amountMinor` nor `shares`; EXACT needs `amountMinor ≥ 0` for every
+  participant; SHARES needs `shares ≥ 1` for every participant. A person may appear only once. Otherwise `VALIDATION_FAILED`.
+- `fx.rate` is a plain decimal string (no sign/exponent), > 0, at most 10 integer digits and **8 decimals** — more decimals are
+  rejected (`VALIDATION_FAILED`), never silently rounded, so the stored snapshot is exactly what the user confirmed.
+  `source: "SUGGESTED"` requires `asOf` (the provider's timestamp); `"MANUAL"` may omit it. `/fx/suggested-rate` always returns the
+  provider rate already rounded half-even to 8 decimals (so echoing it back is always valid); for very small rates (e.g. VND→KWD)
+  that limits precision to 8 decimals, and a rate that would round to 0 is answered with `204` (user enters a manual rate).
+- Errors: `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER`, `SPLIT_SUM_MISMATCH`, `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH` (fx given although the expense is in the plan currency), `AMOUNT_TOO_SMALL` (converted amount rounds to 0), `EVENT_NOT_FOUND` (eventId from another plan), `VALIDATION_FAILED`.
 
 ### Balances response
 ```jsonc
@@ -233,8 +242,12 @@ title, event link and receipt stay editable). Deleting such an expense is blocke
   "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,
   "createdAt", "decidedAt"?, "version" }
 ```
-Rules: amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE`); currency = plan currency;
-only one PENDING settlement per pair at a time; illegal transition → `409 INVALID_SETTLEMENT_TRANSITION`.
+Rules: only the debtor creates it (`403 FORBIDDEN`); amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE`);
+currency = plan currency (`422 CURRENCY_MISMATCH`);
+only one PENDING settlement per pair at a time (`409 SETTLEMENT_ALREADY_PENDING`); illegal transition → `409 INVALID_SETTLEMENT_TRANSITION`;
+acting on a settlement you are not the right party for → `403 FORBIDDEN` (checked before the state).
+The balance limit is checked when the settlement is **created**, not again on confirm: if the debt shrank meanwhile (an
+expense was deleted), the money still moved, so the pair flips and the creditor now owes the difference.
 
 ## 9. Chat (REST)
 
@@ -291,7 +304,7 @@ caller leaves or is removed, the server drops their plan subscriptions.
 | 422 | `IDEMPOTENCY_KEY_REUSED` | Same key, different request |
 | 422 | `CONFIRMATION_MISMATCH` | Typed plan title doesn't match |
 | 422 | `SPLIT_SUM_MISMATCH`, `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER` | Expense split problems |
-| 422 | `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL` | FX problems |
+| 422 | `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL` | FX / currency problems (`CURRENCY_MISMATCH`: a rate sent for a plan-currency expense, or a settlement not in the plan currency) |
 | 422 | `SETTLEMENT_EXCEEDS_BALANCE` | Paying more than owed |
 | 422 | `MEDIA_NOT_READY` | Upload not completed |
 | 422 | `EVENT_OUTSIDE_PLAN_DATES` | Event day outside plan dates |
