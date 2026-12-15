@@ -27,3 +27,10 @@ ppt:
     access-key: test
     secret-key: test-secret
     path-style-access: true
+
+# API docs only in dev/test (off in the base config).
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

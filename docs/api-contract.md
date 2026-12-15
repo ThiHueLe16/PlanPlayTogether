@@ -9,7 +9,7 @@ document; change it in the same commit as any API change. The generated `docs/op
 |---|---|
 | Base URL | `/api/v1` (e.g. `http://localhost:8080/api/v1` locally) |
 | Format | JSON, UTF-8, `camelCase` keys. In **responses**, absent optional fields are omitted (never `null`) |
-| PATCH semantics | A field that is **absent** stays unchanged; a field sent as explicit **`null`** is cleared (e.g. `"dayDate": null` moves an event to Ideas). Required fields cannot be cleared (`400 VALIDATION_FAILED`) |
+| PATCH semantics | A field that is **absent** stays unchanged; a field sent as explicit **`null`** is cleared (e.g. `"dayDate": null` moves an event to Ideas). Required fields cannot be cleared (`400 VALIDATION_FAILED`). Unknown fields in request bodies are ignored |
 | IDs | UUID strings (v7, time-ordered) |
 | Dates / times | `date`: `"2026-12-13"` · `time`: `"12:00"` (local to the plan, 24h) · `instant`: `"2026-12-13T11:00:00Z"` (UTC) |
 | Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. Only currencies on the server's fixed allowlist (`CurrencyMinorUnits`, mirrored on iOS) are accepted, else `400 VALIDATION_FAILED`; their exponents (JPY 0, EUR 2, KWD 3 …) never change. |
@@ -103,6 +103,19 @@ Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier pe
 | `GET /users/{userId}` | – | `UserSummary` + `paymentNote` (only for people sharing a plan with you) |
 
 Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–60 chars.
+
+- **`PATCH /users/me`** (PATCH semantics, §1): `handle` is trimmed and lower-cased before the format check; `displayName`
+  is trimmed. Both can be changed but not cleared (`null`/blank → `400 VALIDATION_FAILED`); `profileComplete` becomes
+  `true` once both are set. `bio` (≤ 280) and `paymentNote` (≤ 200) are trimmed; `null` or blank clears them.
+  Lengths count **Unicode code points** after trimming (iOS: `unicodeScalars.count`). Control and format characters
+  (NUL, zero-width, bidi overrides …) are refused (`400 VALIDATION_FAILED`); `bio` and `paymentNote` may contain `\n`.
+  The profile has no `version`: this PATCH is last-write-wins (only the owner edits it).
+  A handle held by someone else (any case) → `409 HANDLE_TAKEN` with `details.handle`; re-sending your own handle is fine.
+  `avatarMediaId`: only `null` (remove avatar) is accepted until the media module ships; an id → `400 VALIDATION_FAILED`
+  (field `avatarMediaId`). Later: id of a READY `AVATAR` upload of yours, else `422 MEDIA_NOT_READY` / `404 MEDIA_NOT_FOUND`.
+- **`GET /users/handle-availability`**: answers the **normalized** handle (`?handle=Anna_S` → `"handle": "anna_s"`).
+  Your own current handle counts as available. Missing or invalid `handle` → `400 VALIDATION_FAILED` (field `handle`).
+  Availability is advisory: the PATCH can still answer `409 HANDLE_TAKEN` if someone claims the handle first.
 
 ## 5. Media
 

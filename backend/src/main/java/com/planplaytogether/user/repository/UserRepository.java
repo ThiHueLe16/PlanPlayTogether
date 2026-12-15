@@ -31,6 +31,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = "SELECT id FROM users WHERE phone_e164 = :phone", nativeQuery = true)
     Optional<UUID> findIdByPhone(String phone);
 
+    /** Whether someone other than {@code userId} holds this handle (case-insensitive, uses the unique index). */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM users WHERE handle = CAST(:handle AS citext) AND id <> :userId)",
+            nativeQuery = true)
+    boolean isHandleTakenByOther(String handle, UUID userId);
+
     @Query("""
             select new com.planplaytogether.user.repository.UserProfileRow(
                 u.id, u.handle, u.displayName, u.avatarMediaId, u.bio, u.paymentNote, u.email, u.phoneE164)

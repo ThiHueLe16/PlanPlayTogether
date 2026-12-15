@@ -74,6 +74,14 @@ Order: auth → user → plan/invite → media → itinerary → expense/settlem
 - Optimistic locking `@Version` on plans, itinerary_events, expenses, settlements → `409 VERSION_CONFLICT`.
 - Idempotency: `Idempotency-Key` header required on `POST /expenses` and settlement create/confirm/reject; stored response replayed for 24h.
 
+**Phase 3 status**
+- Done: auth (OTP/magic link, rotating refresh tokens, send limit + per-identifier wrong-code lock), user (`GET`/`PATCH /users/me`, handle availability), error envelope, stateless JWT security, Swagger/OpenAPI only in `dev`/`test`.
+- Deferred to later in Phase 3:
+  - **SMS provider** — real `SmsSender` (e.g. Twilio); until then non-dev profiles use `UnavailableSmsSender` (SMS channel → `400 VALIDATION_FAILED`).
+  - **Per-IP rate limiting** on `POST /auth/otp/request` (needs trusted-proxy / `X-Forwarded-For` handling decided first).
+  - **`avatarUrl` + `avatarMediaId`** — with the media module: pre-signed avatar URL in `UserProfile`/`UserSummary`, accept READY `AVATAR` uploads in `PATCH /users/me`.
+  - Also open: purge job for expired `otp_challenges`/`refresh_tokens`; absolute session lifetime cap; restrict `/actuator/modulith` outside dev; `GET /users/{userId}` (needs plan membership).
+
 ### Phase 4 — iOS
 Universal Links for invite + magic links in Release (apple-app-site-association, Associated Domains entitlement) — `ppt://` stays Debug-only. Core (APIClient with token refresh actor, Keychain, WebSocketClient STOMP over `URLSessionWebSocketTask`, MediaUploader, design system) → Auth → Plans → PlanWorkspace → Itinerary → Chat → Settlements → deep links & push.
 

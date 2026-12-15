@@ -49,6 +49,34 @@ public class User {
         // for JPA
     }
 
+    /** @param handle already normalized (lower-case, valid format); uniqueness is enforced by the database. */
+    public void changeHandle(String handle, Instant now) {
+        this.handle = handle;
+        this.updatedAt = now;
+    }
+
+    public void changeDisplayName(String displayName, Instant now) {
+        this.displayName = displayName;
+        this.updatedAt = now;
+    }
+
+    /** @param bio null clears it */
+    public void changeBio(String bio, Instant now) {
+        this.bio = bio;
+        this.updatedAt = now;
+    }
+
+    /** @param paymentNote null clears it */
+    public void changePaymentNote(String paymentNote, Instant now) {
+        this.paymentNote = paymentNote;
+        this.updatedAt = now;
+    }
+
+    public void clearAvatar(Instant now) {
+        this.avatarMediaId = null;
+        this.updatedAt = now;
+    }
+
     public UUID getId() {
         return id;
     }

@@ -72,10 +72,14 @@ management:
       exposure:
         include: health,info,modulith
 
+# API docs are OFF by default (prod/staging/any other profile); application-dev.yml and application-test.yml
+# switch them on. When off, the endpoints do not exist (404 NOT_FOUND).
 springdoc:
   api-docs:
+    enabled: false
     path: /v3/api-docs
   swagger-ui:
+    enabled: false
     path: /swagger-ui
 
 # Application settings (bound to @ConfigurationProperties classes as features are built).

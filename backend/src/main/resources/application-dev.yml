@@ -31,3 +31,10 @@ ppt:
     access-key: ${S3_ACCESS_KEY:GK84646ad8f3dc3ea55b0e1b9f}
     secret-key: ${S3_SECRET_KEY:e35c20a871f2fa2ed9834452da50278afccfa47816c1b0ab578c20e29d3921fa}
     path-style-access: true
+
+# API docs only in dev/test (off in the base config): http://localhost:8080/swagger-ui
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
