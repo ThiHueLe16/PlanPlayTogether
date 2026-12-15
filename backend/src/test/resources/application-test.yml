@@ -1,0 +1,17 @@
+# Integration tests (@ActiveProfiles("test")). Datasource and Redis come from Testcontainers via
+# @ServiceConnection; everything else gets throwaway values here.
+spring:
+  mail:
+    host: localhost
+    port: 1025
+
+ppt:
+  public-base-url: http://localhost:8080
+  jwt:
+    secret: test-only-secret-at-least-32-bytes-long-xxxxxxxx
+  s3:
+    endpoint: http://localhost:3900
+    bucket: ppt-test
+    access-key: test
+    secret-key: test-secret
+    path-style-access: true

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Merged with the Info.plist keys Xcode generates (GENERATE_INFOPLIST_FILE = YES).
+  Only custom keys live here; values come from Config/*.xcconfig.
+  RELEASE plist (see Release.xcconfig): deliberately has NO CFBundleURLTypes, so no custom URL scheme
+  is registered in App Store builds (another app could claim it). Production links are https Universal
+  Links (Phase 4). Keep every other key in sync with Info-Debug.plist.
+-->
+<dict>
+	<key>APIBaseURL</key>
+	<string>$(API_BASE_URL)</string>
+	<key>WebSocketURL</key>
+	<string>$(WEBSOCKET_URL)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Allows plain http to localhost for the local backend; production uses https. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of events, receipts and payment proofs.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos for events, receipts and payment proofs.</string>
+</dict>
+</plist>

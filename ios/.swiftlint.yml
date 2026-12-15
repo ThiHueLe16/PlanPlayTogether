@@ -1,0 +1,39 @@
+# SwiftLint rules for PlanPlayTogether (run: `swiftlint` from ios/). Enforces CLAUDE.md conventions where possible.
+included:
+  - PlanPlayTogether
+  - PlanPlayTogetherTests
+opt_in_rules:
+  - closure_spacing
+  - empty_count
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - sorted_imports
+  - unused_import
+file_length:
+  warning: 300
+  error: 500
+type_body_length:
+  warning: 200
+  error: 350
+function_body_length:
+  warning: 50
+  error: 80
+identifier_name:
+  excluded: [id, x, y, to, at]
+# One primary type per file (CLAUDE.md rule 1).
+one_declaration_per_file: true
+custom_rules:
+  no_double_money:
+    name: "No floating-point money"
+    regex: '(?i)(amount|price|total|balance|share|rate)\w*\s*:\s*(Double|Float|CGFloat)\b'
+    message: "Money is Int64 minor units and rates are Decimal (CLAUDE.md rule 3)."
+    severity: error
+  no_networking_in_views:
+    name: "No networking in Views"
+    regex: 'URLSession'
+    included: '.*/Views/.*\.swift'
+    message: "Views talk to ViewModels; networking lives in Core/Networking and repositories."
+    severity: error

@@ -1,0 +1,299 @@
+# PlanPlayTogether API Contract — v1
+
+Source of truth for the REST and WebSocket API. The Spring Boot backend and the iOS app must both match this
+document; change it in the same commit as any API change. The generated `docs/openapi.yaml` must agree with it.
+
+## 1. Conventions
+
+| Topic | Rule |
+|---|---|
+| Base URL | `/api/v1` (e.g. `http://localhost:8080/api/v1` locally) |
+| Format | JSON, UTF-8, `camelCase` keys. In **responses**, absent optional fields are omitted (never `null`) |
+| PATCH semantics | A field that is **absent** stays unchanged; a field sent as explicit **`null`** is cleared (e.g. `"dayDate": null` moves an event to Ideas). Required fields cannot be cleared (`400 VALIDATION_FAILED`) |
+| IDs | UUID strings (v7, time-ordered) |
+| Dates / times | `date`: `"2026-12-13"` · `time`: `"12:00"` (local to the plan, 24h) · `instant`: `"2026-12-13T11:00:00Z"` (UTC) |
+| Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. |
+| Exchange rates | Decimal **string** with up to 8 decimals: `"0.00620000"`. Meaning: 1 unit of `from` = rate × `to`. |
+| Auth | `Authorization: Bearer <accessToken>` on every endpoint except those marked **public** |
+| Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**. Same key + same body within 24h replays the first response; same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → `409 REQUEST_IN_PROGRESS` (retry shortly) |
+| Optimistic locking | Updatable resources carry `version`. PATCH bodies must include the `version` they were based on; mismatch → `409 VERSION_CONFLICT` |
+| Pagination | `?cursor=<opaque>&limit=<n>` → `{"items": [...], "nextCursor": "..."}`. `nextCursor` is omitted on the last page. Default `limit` 30, max 100 |
+| Plan scope | Any `/plans/{planId}/…`, `/events/…`, `/expenses/…`, `/settlements/…` call requires the caller to be an **ACTIVE** member of a **non-deleted** plan, else `403 NOT_PLAN_MEMBER` (deleted plans answer `404 PLAN_NOT_FOUND`). Exception: `POST /plans/{planId}/restore`, see §6 |
+
+### Error envelope (every non-2xx response)
+```json
+{
+  "code": "SPLIT_SUM_MISMATCH",
+  "message": "Exact amounts add up to €95.00 but the expense is €96.00.",
+  "details": { "expectedMinor": 9600, "actualMinor": 9500 },
+  "traceId": "4bf92f3577b34da6"
+}
+```
+`message` is human-readable (English) and may be shown to users; clients branch on `code` only.
+Validation errors use `details.fieldErrors: [{"field": "title", "message": "must not be blank"}]`.
+
+## 2. Shared shapes
+
+```jsonc
+// Money
+{ "amountMinor": 1450, "currency": "EUR" }
+
+// UserSummary — embedded wherever a person is shown
+{ "id": "…", "handle": "anna_s", "displayName": "Anna Schmidt", "avatarUrl": "https://…", "isFormerMember": false }
+
+// UserProfile — the signed-in user
+{ "id": "…", "handle": "anna_s", "displayName": "Anna Schmidt", "avatarUrl": "https://…",
+  "bio": "…", "paymentNote": "PayPal: anna@…", "email": "anna@mail.com", "phone": "+4915112345678",
+  "profileComplete": true }
+
+// FxSnapshot — stored on every expense
+{ "rate": "0.00620000", "source": "NONE" | "SUGGESTED" | "MANUAL", "asOf": "2026-12-13T09:00:00Z" }
+```
+`avatarUrl` and all other media URLs are short-lived pre-signed GET URLs (15 min); clients must not persist them.
+
+## 3. Auth (public)
+
+| Method & path | Request | Response |
+|---|---|---|
+| `POST /auth/otp/request` | `{"channel": "EMAIL"\|"SMS", "identifier": "anna@mail.com"}` | `202 {"challengeId", "expiresAt"}` — email also contains a magic link |
+| `POST /auth/otp/verify` | `{"challengeId", "code": "481902"}` | `200 AuthResponse` |
+| `POST /auth/magic-link/verify` | `{"token"}` | `200 AuthResponse` |
+| `POST /auth/refresh` | `{"refreshToken"}` | `200 AuthResponse` (old refresh token is revoked; reusing it revokes the whole session family) |
+| `POST /auth/logout` | `{"refreshToken"}` | `204` |
+
+```jsonc
+// AuthResponse
+{ "accessToken": "eyJ…", "refreshToken": "…", "expiresIn": 900, "user": UserProfile, "isNewUser": true }
+```
+Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier per 15 min. Magic link:
+`https://ppt.app/auth/verify?token=…` (Debug iOS builds only: `ppt://auth/verify?token=…`; Release builds register no custom scheme — Universal Links, Phase 4).
+
+## 4. Users
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /users/me` | – | `UserProfile` |
+| `PATCH /users/me` | `{"handle"?, "displayName"?, "bio"?, "paymentNote"?, "avatarMediaId"?}` | `UserProfile` |
+| `GET /users/handle-availability?handle=anna_s` | – | `{"handle", "available": true}` |
+| `GET /users/{userId}` | – | `UserSummary` + `paymentNote` (only for people sharing a plan with you) |
+
+Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–60 chars.
+
+## 5. Media
+
+| Method & path | Request | Response |
+|---|---|---|
+| `POST /media/uploads` | `{"kind": "AVATAR"\|"PLAN_COVER"\|"EVENT_PHOTO"\|"RECEIPT"\|"PROOF"\|"CHAT_IMAGE", "contentType": "image/jpeg"\|"image/png"\|"image/heic", "sizeBytes"}` | `201 {"mediaId", "uploadUrl", "method": "PUT", "headers": {"Content-Type": "image/jpeg"}, "expiresAt"}` |
+| `POST /media/{mediaId}/complete` | – | `{"mediaId", "status": "READY", "url", "thumbUrl"?}` |
+
+Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. A media id can be attached
+(avatar, photo, proof…) only when `READY`, else `422 MEDIA_NOT_READY`. Max 10 MB.
+
+## 6. Plans, members, invites
+
+```jsonc
+// PlanSummary
+{ "id", "title", "destination", "startDate", "endDate", "currency": "EUR", "coverUrl"?,
+  "memberAvatars": [UserSummary] /* first 4 */, "memberCount": 5, "unreadCount": 3,
+  "myNetBalance": Money /* signed: + owed to me, − I owe */ }
+
+// PlanDetail = PlanSummary + 
+{ "description", "days": ["2026-12-12", "2026-12-13", "2026-12-14"], "myRole": "OWNER"|"MEMBER",
+  "createdBy": UserSummary, "version": 3 }
+```
+
+| Method & path | Who | Request | Response |
+|---|---|---|---|
+| `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
+| `POST /plans` | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency"}` | `201 PlanDetail` (creator = OWNER) |
+| `GET /plans/{planId}` | member | – | `PlanDetail` |
+| `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
+| `GET /plans/{planId}/deletion-preview` | OWNER | – | `{"eventCount", "photoCount", "expenseCount", "messageCount", "openBalances": [{"from": UserSummary, "to": UserSummary, "amount": Money}]}` |
+| `DELETE /plans/{planId}` | OWNER | `{"confirmTitle": "Munich Weekend"}` | `200 {"deletedAt", "purgeAfter"}`; title mismatch → `422 CONFIRMATION_MISMATCH` |
+| `GET /plans/deleted` | me | – | `[{"id", "title", "deletedAt", "purgeAfter"}]` — deleted plans I can restore (`deleted_by` = me) |
+| `POST /plans/{planId}/restore` | the user who deleted it (`deleted_by`), even if their membership is no longer ACTIVE | – | `PlanDetail`; the restorer becomes ACTIVE OWNER again (any previous owner becomes MEMBER). After purge → `410 PLAN_PURGED` |
+| `GET /plans/{planId}/members?includeFormer=false` | member | – | `[{"user": UserSummary, "role", "status": "ACTIVE"\|"LEFT"\|"REMOVED", "joinedAt", "leftAt"?}]` |
+| `POST /plans/{planId}/leave` | member | – | `204`. Non-zero balance → `409 MEMBER_HAS_OPEN_BALANCE` (`details.balances: [{"with": UserSummary, "net": Money}]`); OWNER with other active members → `409 OWNER_MUST_TRANSFER`. Last active member leaving soft-deletes the plan |
+| `DELETE /plans/{planId}/members/{userId}` | OWNER | – | `204`; same balance rule |
+| `POST /plans/{planId}/transfer-ownership` | OWNER | `{"newOwnerId"}` | `204` (old owner becomes MEMBER) |
+| `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
+| `GET /plans/{planId}/invites` | member | – | active invites (no tokens, only `inviteId`, `joinCode`, `expiresAt`, `useCount`) |
+| `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
+| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "inviter": UserSummary, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
+| `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
+
+## 7. Itinerary
+
+```jsonc
+// EventSummary
+{ "id", "dayDate"? /* omitted = Ideas */, "startTime"?, "endTime"?, "title", "placeName"?, "address"?,
+  "lat"?, "lng"?, "linkCount": 2, "photoCount": 7, "expenseTotal": Money?, "attendeeCount": 3, "version" }
+
+// EventDetail = EventSummary +
+{ "notes"?, "links": [{"label": "Menu", "url": "https://…"}],
+  "attendees": [UserSummary] /* empty = everyone */, "createdBy": UserSummary,
+  "photos": [{"id", "url", "thumbUrl", "uploadedBy": UserSummary, "createdAt"}],
+  "expenses": [ExpenseSummary] }
+```
+
+| Method & path | Who | Request | Response |
+|---|---|---|---|
+| `GET /plans/{planId}/itinerary` | member | – | `{"days": [{"date", "events": [EventSummary]}], "ideas": [EventSummary]}` — events sorted by start time, untimed last |
+| `POST /plans/{planId}/events` | member | `{"dayDate"?, "startTime"?, "endTime"?, "title", "placeName"?, "address"?, "lat"?, "lng"?, "notes"?, "links"?: [{"label","url"}], "attendeeIds"?: []}` | `201 EventDetail` |
+| `GET /events/{eventId}` | member | – | `EventDetail` |
+| `PATCH /events/{eventId}` | member | any create field + `version` (set `dayDate` to move between days / to Ideas with `"dayDate": null`) | `EventDetail` |
+| `PUT /events/{eventId}/attendees` | member | `{"userIds": []}` | `EventDetail` |
+| `POST /events/{eventId}/attendees/me` · `DELETE …/me` | member | – | `204` ("I'm going" / "not going") |
+| `DELETE /events/{eventId}?deleteExpenses=false` | event creator or OWNER | – | `200 {"movedExpenseCount", "deletedExpenseCount", "deletedPhotoCount"}` |
+| `POST /events/{eventId}/photos` | member | `{"mediaId"}` | `201` photo |
+| `DELETE /events/{eventId}/photos/{photoId}` | uploader or OWNER | – | `204` |
+
+Rules: `dayDate` must be within plan dates (`422 EVENT_OUTSIDE_PLAN_DATES`); `endTime > startTime`; links must be `http(s)`; max 10 links.
+
+## 8. Expenses, balances, settlements
+
+```jsonc
+// ExpenseSummary
+{ "id", "title", "paidBy": UserSummary, "amount": Money /* plan currency */,
+  "original": Money, "fx": FxSnapshot, "eventId"?, "eventTitle"?, "participantCount": 3,
+  "myShare": Money? /* omitted if I'm not a participant */, "createdAt", "version" }
+
+// ExpenseDetail = ExpenseSummary +
+{ "splitType": "EQUAL"|"EXACT"|"SHARES",
+  "splits": [{"user": UserSummary, "share": Money, "sharesWeight"?}],
+  "receiptUrl"?, "createdBy": UserSummary }
+```
+
+| Method & path | Who | Request | Response |
+|---|---|---|---|
+| `GET /fx/suggested-rate?from=JPY&to=EUR` | any user | – | `200 {"from", "to", "rate": "0.00620000", "source": "ECB", "asOf"}` or `204` when no rate is available (client shows an empty, editable field) |
+| `GET /plans/{planId}/expenses?eventId=&cursor=` | member | – | page of `ExpenseSummary`, newest first |
+| `POST /plans/{planId}/expenses` **(idem)** | member | see below | `201 ExpenseDetail` |
+| `GET /expenses/{expenseId}` | member | – | `ExpenseDetail` |
+| `PATCH /expenses/{expenseId}` | creator, payer or OWNER | same shape as create (all fields) + `version` | `ExpenseDetail` |
+| `DELETE /expenses/{expenseId}` | creator, payer or OWNER | – | `204` (soft delete) |
+| `GET /plans/{planId}/balances` | member | – | see below |
+| `GET /plans/{planId}/balances/with/{userId}` | member | – | `{"with": UserSummary, "net": Money, "items": [{"type": "EXPENSE"\|"SETTLEMENT", "id", "title", "date", "effect": Money /* signed, my view */}]}` — the audit trail behind one pairwise number |
+| `POST /plans/{planId}/settlements` **(idem)** | debtor | `{"toUserId", "amount": Money, "proofMediaId", "note"?}` | `201 Settlement` (`PENDING_CONFIRMATION`) |
+| `GET /plans/{planId}/settlements?status=` | member | – | `[Settlement]` |
+| `POST /settlements/{settlementId}/confirm` **(idem)** | creditor | – | `Settlement` (`CONFIRMED`) |
+| `POST /settlements/{settlementId}/reject` **(idem)** | creditor | `{"reason"}` | `Settlement` (`REJECTED`) |
+| `POST /settlements/{settlementId}/cancel` | debtor | – | `Settlement` (`CANCELLED`) |
+
+### Create / update expense
+```jsonc
+{
+  "title": "Ramen",
+  "eventId": "…",                       // optional; omit for plan-level
+  "paidBy": "<userId>",                 // must be an ACTIVE member
+  "original": { "amountMinor": 3000, "currency": "JPY" },
+  "fx": { "rate": "0.0062", "source": "SUGGESTED"|"MANUAL", "asOf": "…" },  // required iff currency ≠ plan currency
+  "splitType": "EQUAL",
+  "participants": [                     // ONLY the people who share this cost; others owe nothing
+    { "userId": "A" }, { "userId": "B" }, { "userId": "C" }
+    // EXACT:  { "userId": "A", "amountMinor": 620 }  — amounts in PLAN currency, must sum to the converted total
+    // SHARES: { "userId": "A", "shares": 2 }
+  ],
+  "receiptMediaId": "…"                 // optional
+}
+```
+Server rules:
+- Converted amount = `round_half_even(original.amountMinor × rate × 10^(planExponent − originalExponent))`, computed once and stored with the rate (the FX snapshot). Later market changes never alter it.
+- EQUAL: remainder cents go one each to the first participants ordered by user id. SHARES: largest-remainder method, ties by user id.
+- Errors: `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER`, `SPLIT_SUM_MISMATCH`, `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH` (fx given for same currency), `AMOUNT_TOO_SMALL` (converted amount rounds to 0), `EVENT_NOT_FOUND` (eventId from another plan), `VALIDATION_FAILED`.
+
+### Balances response
+```jsonc
+{
+  "currency": "EUR",
+  "me": {
+    "net": { "amountMinor": 750, "currency": "EUR" },          // + owed to me overall, − I owe overall
+    "totalOwedToMe": { "amountMinor": 2200, "currency": "EUR" },
+    "totalIOwe":     { "amountMinor": 1450, "currency": "EUR" },
+    "members": [                                                // EVERY other ACTIVE member, even at 0 (former members always have 0, see rules below)
+      { "user": UserSummary /* Ben */,  "net": { "amountMinor":  2200, "currency": "EUR" } },  // Ben owes me
+      { "user": UserSummary /* Anna */, "net": { "amountMinor": -1450, "currency": "EUR" }, "pendingSettlementId": "…" },
+      { "user": UserSummary /* Maya */, "net": { "amountMinor":     0, "currency": "EUR" } }
+    ]
+  },
+  "groupPairs": [ { "from": UserSummary, "to": UserSummary, "amount": Money } ]   // all non-zero pairs, for "others" view
+}
+```
+Balances are strict pairwise: for each expense, every participant other than the payer owes the payer their share;
+per pair the two directions are netted; only `CONFIRMED` settlements reduce a pair. No re-routing via third parties.
+
+Former members: leaving/removal requires a zero balance, and a former member can never gain a new balance —
+the payer and every participant of a **new** expense must be ACTIVE (`422 PARTICIPANT_NOT_MEMBER`), and an expense
+that involves a former member can no longer change amount, payer, split or participants (`409 EXPENSE_HAS_FORMER_MEMBER`;
+title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
+
+### Settlement
+```jsonc
+{ "id", "from": UserSummary, "to": UserSummary, "amount": Money, "proofUrl", "note"?,
+  "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,
+  "createdAt", "decidedAt"?, "version" }
+```
+Rules: amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE`); currency = plan currency;
+only one PENDING settlement per pair at a time; illegal transition → `409 INVALID_SETTLEMENT_TRANSITION`.
+
+## 9. Chat (REST)
+
+```jsonc
+// ChatMessage
+{ "id", "clientMsgId"?, "type": "TEXT"|"IMAGE"|"SYSTEM", "sender": UserSummary? /* omitted for SYSTEM */,
+  "body"?, "imageUrl"?, "ref"?: {"type": "EVENT"|"EXPENSE"|"SETTLEMENT"|"MEMBER", "id"}, "createdAt" }
+```
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /plans/{planId}/messages?cursor=&limit=50` | – | page of `ChatMessage`, newest first |
+| `POST /plans/{planId}/messages` | `{"clientMsgId", "type": "TEXT"\|"IMAGE", "body"?, "mediaId"?}` | `201 ChatMessage` — REST fallback when the socket is down; same `clientMsgId` is deduplicated |
+| `POST /plans/{planId}/messages/read` | `{"lastReadMessageId"}` | `204` |
+
+## 10. WebSocket (STOMP)
+
+Endpoint: `wss://<host>/ws` (dev `ws://localhost:8080/ws`). CONNECT frame header `Authorization: Bearer <accessToken>`.
+An expired token closes the session with an ERROR frame `TOKEN_EXPIRED`; the client refreshes and reconnects.
+
+| Direction | Destination | Payload |
+|---|---|---|
+| client → server | `/app/plans/{planId}/messages` | `{"clientMsgId", "type": "TEXT"\|"IMAGE", "body"?, "mediaId"?}` |
+| client → server | `/app/plans/{planId}/typing` | `{}` (throttle: ≤ 1 per 3 s) |
+| server → client | `/topic/plans/{planId}/messages` | `ChatMessage` |
+| server → client | `/topic/plans/{planId}/activity` | `{"type": "EVENT_CHANGED"\|"EXPENSE_CHANGED"\|"BALANCES_CHANGED"\|"SETTLEMENT_CHANGED"\|"MEMBER_CHANGED"\|"PLAN_DELETED"\|"TYPING", "entityId"?, "actor": UserSummary}` — a signal to refetch, not the data itself |
+| server → client | `/user/queue/errors` | error envelope (e.g. a rejected message) |
+
+SUBSCRIBE to `/topic/plans/{planId}/…` is allowed only for ACTIVE members. On `PLAN_DELETED`, or when the
+caller leaves or is removed, the server drops their plan subscriptions.
+
+## 11. Error codes
+
+| HTTP | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | Bean validation / malformed JSON (`details.fieldErrors`) |
+| 400 | `OTP_INVALID` | Wrong code |
+| 401 | `UNAUTHENTICATED` | Missing/invalid token |
+| 401 | `TOKEN_EXPIRED` | Access token expired → refresh |
+| 403 | `FORBIDDEN` | Member but not allowed (e.g. non-owner deleting plan) |
+| 403 | `NOT_PLAN_MEMBER` | Not an ACTIVE member of the plan |
+| 403 | `INVITE_NOT_VALID_FOR_USER` | REMOVED member using an invite created before their removal |
+| 404 | `USER_NOT_FOUND`, `PLAN_NOT_FOUND`, `EVENT_NOT_FOUND`, `EXPENSE_NOT_FOUND`, `SETTLEMENT_NOT_FOUND`, `INVITE_NOT_FOUND`, `MEDIA_NOT_FOUND` | |
+| 409 | `HANDLE_TAKEN` | Handle already used |
+| 409 | `VERSION_CONFLICT` | Stale `version`; `details.currentVersion` |
+| 409 | `MEMBER_HAS_OPEN_BALANCE` | Leave/remove with non-zero balance |
+| 409 | `OWNER_MUST_TRANSFER` | Owner leaving while others remain |
+| 409 | `INVALID_SETTLEMENT_TRANSITION` | e.g. confirming a cancelled settlement |
+| 409 | `SETTLEMENT_ALREADY_PENDING` | A pending settlement already exists for this pair (either direction) |
+| 409 | `PLAN_CURRENCY_LOCKED` | Changing plan currency after expenses/settlements exist |
+| 409 | `EXPENSE_HAS_FORMER_MEMBER` | Changing money fields of an expense that involves a former member |
+| 409 | `REQUEST_IN_PROGRESS` | Same `Idempotency-Key` still being processed |
+| 410 | `OTP_EXPIRED`, `INVITE_EXPIRED`, `INVITE_REVOKED`, `PLAN_PURGED` | |
+| 422 | `IDEMPOTENCY_KEY_REUSED` | Same key, different request |
+| 422 | `CONFIRMATION_MISMATCH` | Typed plan title doesn't match |
+| 422 | `SPLIT_SUM_MISMATCH`, `NO_PARTICIPANTS`, `PARTICIPANT_NOT_MEMBER` | Expense split problems |
+| 422 | `FX_RATE_REQUIRED`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL` | FX problems |
+| 422 | `SETTLEMENT_EXCEEDS_BALANCE` | Paying more than owed |
+| 422 | `MEDIA_NOT_READY` | Upload not completed |
+| 422 | `EVENT_OUTSIDE_PLAN_DATES` | Event day outside plan dates |
+| 429 | `OTP_TOO_MANY_ATTEMPTS`, `RATE_LIMITED` | `Retry-After` header set |
+| 500 | `INTERNAL_ERROR` | Unexpected; `traceId` for support |

@@ -1,0 +1,2 @@
+// Settings shared by all configurations. Per-environment values live in Debug/Release.xcconfig.
+// Note: "//" starts a comment in xcconfig files, so URLs use the $() trick: http:/$()/host
