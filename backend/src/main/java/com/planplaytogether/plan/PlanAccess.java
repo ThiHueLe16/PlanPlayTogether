@@ -1,0 +1,11 @@
+package com.planplaytogether.plan;
+
+import java.util.UUID;
+
+/** Proof that the caller is an ACTIVE member of a non-deleted plan, with what plan-scoped code usually needs next. */
+public record PlanAccess(UUID planId, UUID userId, String currency, PlanRole role) {
+
+    public boolean isOwner() {
+        return role == PlanRole.OWNER;
+    }
+}

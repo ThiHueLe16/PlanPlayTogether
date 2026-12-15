@@ -1,5 +1,6 @@
 package com.planplaytogether.auth.service;
 
+import com.planplaytogether.common.security.TokenHasher;
 import com.planplaytogether.auth.domain.OtpChallenge;
 import com.planplaytogether.auth.repository.OtpChallengeRepository;
 import com.planplaytogether.common.error.DomainException;

@@ -85,7 +85,6 @@ springdoc:
 # Application settings (bound to @ConfigurationProperties classes as features are built).
 ppt:
   public-base-url: ${PUBLIC_BASE_URL}
-  invite-base-url: ${INVITE_BASE_URL:https://ppt.app/i}
   jwt:
     secret: ${JWT_SECRET}
     access-token-ttl: 15m
@@ -111,6 +110,7 @@ ppt:
     max-image-bytes: 10485760
   plans:
     restore-window: 30d
+    invite-base-url: ${INVITE_BASE_URL:https://ppt.app/i}   # invite URL = <base>/<token>
   fx:
     provider-base-url: https://api.frankfurter.dev/v1
     cache-ttl: 1h

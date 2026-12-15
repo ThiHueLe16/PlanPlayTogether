@@ -1,4 +1,4 @@
-package com.planplaytogether.auth.service;
+package com.planplaytogether.common.security;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * SHA-256 (hex) of high-entropy secrets — magic-link and refresh tokens — so the database never holds them in a
  * usable form. A fast hash is fine here because the inputs are 256-bit random; low-entropy OTP codes use
- * {@link OtpCodeHasher} (BCrypt) instead.
+ * the auth module's BCrypt hasher instead.
  */
 @Component
 public class TokenHasher {

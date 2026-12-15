@@ -1,5 +1,6 @@
 package com.planplaytogether.auth.service;
 
+import com.planplaytogether.common.security.TokenHasher;
 import com.planplaytogether.auth.domain.OtpChannel;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;

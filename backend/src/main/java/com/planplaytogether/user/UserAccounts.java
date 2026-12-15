@@ -1,5 +1,7 @@
 package com.planplaytogether.user;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -16,4 +18,7 @@ public interface UserAccounts {
 
     /** @throws com.planplaytogether.common.error.DomainException {@code USER_NOT_FOUND} */
     UserProfile profileOf(UUID userId);
+
+    /** Public summaries of many users in one query; unknown ids are simply absent from the map. */
+    Map<UUID, UserSummary> summariesOf(Collection<UUID> userIds);
 }

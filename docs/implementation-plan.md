@@ -76,11 +76,13 @@ Order: auth → user → plan/invite → media → itinerary → expense/settlem
 
 **Phase 3 status**
 - Done: auth (OTP/magic link, rotating refresh tokens, send limit + per-identifier wrong-code lock), user (`GET`/`PATCH /users/me`, handle availability), error envelope, stateless JWT security, Swagger/OpenAPI only in `dev`/`test`.
+- Done: plans (create, my plans with keyset paging, detail, PATCH with version + currency lock), members (list, leave, remove, transfer ownership; last leaver soft-deletes), invites (create, list, revoke, preview, accept by token or join code). `PlanAccessGuard` + `PlanMembershipQuery` exported. `PlanBalances`, `PlanUnreadCounts` and `PlanScheduleGuard` are declared in `plan` and implemented later by expense, chat and itinerary (absent → zero balances/unread, no date check).
+- Next: plan deletion — `GET /plans/{id}/deletion-preview`, `DELETE /plans/{id}`, `GET /plans/deleted`, restore, `PlanPurgeJob` (decide how `410 PLAN_PURGED` is answered after the row is gone, e.g. a tombstone).
 - Deferred to later in Phase 3:
   - **SMS provider** — real `SmsSender` (e.g. Twilio); until then non-dev profiles use `UnavailableSmsSender` (SMS channel → `400 VALIDATION_FAILED`).
   - **Per-IP rate limiting** on `POST /auth/otp/request` (needs trusted-proxy / `X-Forwarded-For` handling decided first).
   - **`avatarUrl` + `avatarMediaId`** — with the media module: pre-signed avatar URL in `UserProfile`/`UserSummary`, accept READY `AVATAR` uploads in `PATCH /users/me`.
-  - Also open: purge job for expired `otp_challenges`/`refresh_tokens`; absolute session lifetime cap; restrict `/actuator/modulith` outside dev; `GET /users/{userId}` (needs plan membership).
+  - Also open: purge job for expired `otp_challenges`/`refresh_tokens`; absolute session lifetime cap; restrict `/actuator/modulith` outside dev; `GET /users/{userId}` (needs plan membership); rate limit on invite preview/accept to slow join-code guessing; `coverUrl` in plan summaries (media module).
 
 ### Phase 4 — iOS
 Universal Links for invite + magic links in Release (apple-app-site-association, Associated Domains entitlement) — `ppt://` stays Debug-only. Core (APIClient with token refresh actor, Keychain, WebSocketClient STOMP over `URLSessionWebSocketTask`, MediaUploader, design system) → Auth → Plans → PlanWorkspace → Itinerary → Chat → Settlements → deep links & push.

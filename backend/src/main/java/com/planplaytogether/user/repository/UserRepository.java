@@ -1,6 +1,9 @@
 package com.planplaytogether.user.repository;
 
+import com.planplaytogether.user.UserSummary;
 import com.planplaytogether.user.domain.User;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,6 +38,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = "SELECT EXISTS (SELECT 1 FROM users WHERE handle = CAST(:handle AS citext) AND id <> :userId)",
             nativeQuery = true)
     boolean isHandleTakenByOther(String handle, UUID userId);
+
+    @Query("""
+            select new com.planplaytogether.user.UserSummary(u.id, u.handle, u.displayName, null, false)
+            from User u where u.id in :ids""")
+    List<UserSummary> findSummaries(Collection<UUID> ids);
 
     @Query("""
             select new com.planplaytogether.user.repository.UserProfileRow(

@@ -1,0 +1,172 @@
+package com.planplaytogether.plan.service;
+
+import com.planplaytogether.common.error.ConstraintViolations;
+import com.planplaytogether.common.error.DomainException;
+import com.planplaytogether.common.error.ErrorCode;
+import com.planplaytogether.common.pagination.CursorPage;
+import com.planplaytogether.plan.PlanAccess;
+import com.planplaytogether.plan.PlanAccessGuard;
+import com.planplaytogether.plan.PlanRole;
+import com.planplaytogether.plan.PlanScheduleGuard;
+import com.planplaytogether.plan.domain.Plan;
+import com.planplaytogether.plan.domain.PlanMember;
+import com.planplaytogether.plan.repository.PlanCardRow;
+import com.planplaytogether.plan.repository.PlanMemberRepository;
+import com.planplaytogether.plan.repository.PlanRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Plans: create, "my plans" (keyset pages), detail, edit. Editing is OWNER-only and optimistic ({@code version}).
+ * A currency change is refused by the schema once any expense or settlement (also soft-deleted) uses the plan
+ * currency; that FK violation becomes {@code 409 PLAN_CURRENCY_LOCKED}.
+ */
+@Service
+public class PlanService {
+
+    static final int DEFAULT_PAGE_SIZE = 30;
+    private static final String[] CURRENCY_LOCK_CONSTRAINTS = {"expenses_plan_currency_fk", "settlements_plan_currency_fk"};
+
+    private final PlanRepository plans;
+    private final PlanMemberRepository members;
+    private final PlanAccessGuard access;
+    private final PlanViewAssembler views;
+    private final ObjectProvider<PlanScheduleGuard> scheduleGuard;
+    private final Clock clock;
+
+    public PlanService(PlanRepository plans, PlanMemberRepository members, PlanAccessGuard access,
+            PlanViewAssembler views, ObjectProvider<PlanScheduleGuard> scheduleGuard, Clock clock) {
+        this.plans = plans;
+        this.members = members;
+        this.access = access;
+        this.views = views;
+        this.scheduleGuard = scheduleGuard;
+        this.clock = clock;
+    }
+
+    /** Creates the plan with the creator as its ACTIVE OWNER, in one transaction. */
+    @Transactional
+    public PlanDetailView create(UUID userId, NewPlan request) {
+        String title = PlanFieldRules.title(request.title());
+        String description = PlanFieldRules.description(request.description());
+        String destination = PlanFieldRules.destination(request.destination());
+        PlanFieldRules.dates(request.startDate(), request.endDate());
+        String currency = PlanFieldRules.currency(request.currency());
+
+        Instant now = clock.instant();
+        Plan plan = plans.save(new Plan(title, description, destination, request.startDate(), request.endDate(),
+                currency, userId, now));
+        members.save(PlanMember.join(plan.getId(), userId, PlanRole.OWNER, now));
+        members.flush();
+        return views.detail(userId, plan.getId(), PlanRole.OWNER);
+    }
+
+    /** My ACTIVE plans, most recently joined first. */
+    @Transactional(readOnly = true)
+    public CursorPage<PlanSummaryView> myPlans(UUID userId, String cursor, int limit) {
+        Limit fetch = Limit.of(limit + 1);   // one extra row tells whether another page exists
+        List<PlanCardRow> rows = cursor == null || cursor.isBlank()
+                ? plans.findMyPlansFirstPage(userId, fetch)
+                : afterCursor(userId, PlanListCursor.decode(cursor), fetch);
+        boolean more = rows.size() > limit;
+        List<PlanCardRow> page = more ? rows.subList(0, limit) : rows;
+        String next = more ? new PlanListCursor(page.getLast().joinedAt(), page.getLast().id()).encode() : null;
+        return new CursorPage<>(views.summaries(userId, page), next);
+    }
+
+    @Transactional(readOnly = true)
+    public PlanDetailView detail(UUID planId, UUID userId) {
+        PlanAccess member = access.requireActiveMember(planId, userId);
+        return views.detail(userId, planId, member.role());
+    }
+
+    @Transactional
+    public PlanDetailView update(UUID planId, UUID userId, PlanChanges changes) {
+        access.requireOwner(planId, userId);
+        // Lock, then re-check: an ownership transfer does not bump the plan's version, and under the lock the
+        // version check below cannot be overtaken by a concurrent PATCH (so 409 always carries currentVersion).
+        Plan plan = plans.findByIdForUpdate(planId)
+                .orElseThrow(() -> new DomainException(ErrorCode.PLAN_NOT_FOUND, "This plan does not exist."));
+        access.requireOwner(planId, userId);
+        if (plan.getVersion() != changes.version()) {
+            throw new DomainException(ErrorCode.VERSION_CONFLICT,
+                    "Someone else changed this plan in the meantime. Reload and try again.",
+                    Map.of("currentVersion", plan.getVersion()));
+        }
+        Instant now = clock.instant();
+
+        if (changes.title() != null) {
+            String title = PlanFieldRules.title(required(changes.title(), "title"));
+            if (!title.equals(plan.getTitle())) {
+                plan.changeTitle(title, now);
+            }
+        }
+        if (changes.description() != null) {
+            String description = PlanFieldRules.description(changes.description().orElse(null));
+            if (!Objects.equals(description, plan.getDescription())) {
+                plan.changeDescription(description, now);
+            }
+        }
+        if (changes.destination() != null) {
+            String destination = PlanFieldRules.destination(changes.destination().orElse(null));
+            if (!Objects.equals(destination, plan.getDestination())) {
+                plan.changeDestination(destination, now);
+            }
+        }
+        if (changes.startDate() != null || changes.endDate() != null) {
+            LocalDate start = changes.startDate() == null ? plan.getStartDate() : required(changes.startDate(), "startDate");
+            LocalDate end = changes.endDate() == null ? plan.getEndDate() : required(changes.endDate(), "endDate");
+            PlanFieldRules.dates(start, end);
+            if (!start.equals(plan.getStartDate()) || !end.equals(plan.getEndDate())) {
+                rejectOrphanedEvents(planId, start, end);
+                plan.reschedule(start, end, now);
+            }
+        }
+        if (changes.currency() != null) {
+            String currency = PlanFieldRules.currency(required(changes.currency(), "currency"));
+            if (!currency.equals(plan.getCurrency())) {
+                plan.changeCurrency(currency, now);
+            }
+        }
+
+        try {
+            plans.flush();
+        } catch (DataIntegrityViolationException ex) {
+            if (ConstraintViolations.isViolationOf(ex, CURRENCY_LOCK_CONSTRAINTS)) {
+                throw new DomainException(ErrorCode.PLAN_CURRENCY_LOCKED,
+                        "The currency can't change once expenses or settlements exist in this plan.");
+            }
+            throw ex;
+        }
+        return views.detail(userId, planId, PlanRole.OWNER);
+    }
+
+    private List<PlanCardRow> afterCursor(UUID userId, PlanListCursor cursor, Limit fetch) {
+        return plans.findMyPlansAfter(userId, cursor.joinedAt(), cursor.planId(), fetch);
+    }
+
+    private void rejectOrphanedEvents(UUID planId, LocalDate start, LocalDate end) {
+        PlanScheduleGuard guard = scheduleGuard.getIfAvailable();
+        List<UUID> outside = guard == null ? List.of() : guard.eventIdsOutside(planId, start, end);
+        if (!outside.isEmpty()) {
+            throw new DomainException(ErrorCode.EVENT_OUTSIDE_PLAN_DATES,
+                    "Some events would fall outside the new dates. Move them first.",
+                    Map.of("eventIds", outside));
+        }
+    }
+
+    private static <T> T required(Optional<T> value, String field) {
+        return value.orElseThrow(() -> DomainException.invalidField(field, "cannot be cleared"));
+    }
+}

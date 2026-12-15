@@ -50,6 +50,8 @@ Validation errors use `details.fieldErrors: [{"field": "title", "message": "must
 // FxSnapshot — stored on every expense
 { "rate": "0.00620000", "source": "NONE" | "SUGGESTED" | "MANUAL", "asOf": "2026-12-13T09:00:00Z" }
 ```
+In `UserSummary`, `handle` and `displayName` are omitted while that user's profile is incomplete (`profileComplete:
+false`, e.g. right after the first sign-in); clients then show a neutral placeholder such as "New member".
 `avatarUrl` and all other media URLs are short-lived pre-signed GET URLs (15 min); clients must not persist them.
 
 ## 3. Auth (public)
@@ -155,10 +157,38 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` → `complete`. 
 | `DELETE /plans/{planId}/members/{userId}` | OWNER | – | `204`; same balance rule |
 | `POST /plans/{planId}/transfer-ownership` | OWNER | `{"newOwnerId"}` | `204` (old owner becomes MEMBER) |
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
-| `GET /plans/{planId}/invites` | member | – | active invites (no tokens, only `inviteId`, `joinCode`, `expiresAt`, `useCount`) |
+| `GET /plans/{planId}/invites` | member | – | usable invites (not revoked, expired or used up), no tokens: `[{"inviteId", "joinCode", "expiresAt", "useCount", "maxUses"?}]` |
 | `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
 | `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "inviter": UserSummary, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
 | `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
+
+- **Plan fields.** `title` 1–100, `destination` ≤ 120 (single line), `description` ≤ 2000 (may contain `\n`); all
+  trimmed, lengths in Unicode code points, control/format characters refused (same text rules as §4). `destination` and
+  `description` sent as `null` or blank are cleared; `title`, `startDate`, `endDate`, `currency` cannot be cleared.
+  `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
+  allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
+- **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
+  `unreadCount` is `0` and `myNetBalance` zero until chat and expenses ship; `coverUrl` is omitted until media ships.
+- **Not found vs not a member.** An unknown **or deleted** plan → `404 PLAN_NOT_FOUND`; an existing plan where the caller
+  is not ACTIVE (never joined, LEFT, REMOVED) → `403 NOT_PLAN_MEMBER`; a member calling an OWNER-only endpoint →
+  `403 FORBIDDEN`.
+- **`PATCH /plans/{planId}`:** `version` is required (`400`, field `version`); a stale `version` →
+  `409 VERSION_CONFLICT` with `details.currentVersion`. Sending values equal to the current ones changes nothing and
+  keeps `version`.
+- **Members.** `DELETE …/members/{userId}`: removing yourself → `403 FORBIDDEN` (transfer ownership, then leave); a
+  target who is not an ACTIVE member → `404 USER_NOT_FOUND`. `transfer-ownership`: `newOwnerId` missing, yourself, or
+  not an ACTIVE member → `400 VALIDATION_FAILED` (field `newOwnerId`). Leave, remove and transfer on one plan are
+  serialized: when the last two members leave at the same time, exactly one of them is "last" and the plan is
+  soft-deleted (restorable by them, see restore).
+- **Invites.** `maxUses` 1–1000 (omitted = unlimited). Any ACTIVE member may create invites. The `url` token is shown
+  only in the `201` answer (stored hashed). `joinCode` is 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no
+  `0 O 1 I`) and is matched case-insensitively. Revoking twice → `204`; an invite id that does not exist or belongs to
+  another plan → `404 INVITE_NOT_FOUND`; revoking someone else's invite as a non-owner → `403 FORBIDDEN`.
+- **Invite preview/accept errors** (checked in this order): unknown token/code or the plan is deleted →
+  `404 INVITE_NOT_FOUND`; REMOVED caller with an invite older than the removal → `403 INVITE_NOT_VALID_FOR_USER`;
+  revoked → `410 INVITE_REVOKED`; expired or used up (`useCount` = `maxUses`) → `410 INVITE_EXPIRED`. For a caller who
+  is already an ACTIVE member, preview (`alreadyMember: true`) and accept succeed without these checks and accept takes
+  no use. Concurrent accepts never exceed `maxUses`. `inviter.isFormerMember` is `true` when the inviter has since left.
 
 ## 7. Itinerary
 

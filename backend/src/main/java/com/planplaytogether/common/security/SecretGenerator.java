@@ -1,4 +1,4 @@
-package com.planplaytogether.auth.service;
+package com.planplaytogether.common.security;
 
 import java.security.SecureRandom;
 import java.util.Base64;

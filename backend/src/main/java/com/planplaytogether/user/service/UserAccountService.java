@@ -8,6 +8,11 @@ import com.planplaytogether.user.UserAccounts;
 import com.planplaytogether.user.UserProfile;
 import com.planplaytogether.user.repository.UserProfileRow;
 import com.planplaytogether.user.repository.UserRepository;
+import com.planplaytogether.user.UserSummary;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +55,17 @@ public class UserAccountService implements UserAccounts {
         return users.findProfileRow(userId)
                 .map(UserAccountService::toProfile)
                 .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND, "This user does not exist."));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, UserSummary> summariesOf(Collection<UUID> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, UserSummary> byId = new HashMap<>();
+        users.findSummaries(Set.copyOf(userIds)).forEach(summary -> byId.put(summary.id(), summary));
+        return byId;
     }
 
     private static UserProfile toProfile(UserProfileRow row) {

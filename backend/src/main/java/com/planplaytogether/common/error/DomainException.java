@@ -2,6 +2,7 @@ package com.planplaytogether.common.error;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -32,6 +33,12 @@ public class DomainException extends RuntimeException {
             }
         });
         this.details = Collections.unmodifiableMap(nonNull);
+    }
+
+    /** {@code 400 VALIDATION_FAILED} for one field, shaped like Bean Validation errors ({@code details.fieldErrors}). */
+    public static DomainException invalidField(String field, String message) {
+        return new DomainException(ErrorCode.VALIDATION_FAILED, "Some fields are invalid.",
+                Map.of("fieldErrors", List.of(new FieldErrorDetail(field, message))));
     }
 
     public ErrorCode code() {

@@ -1,0 +1,55 @@
+package com.planplaytogether.plan.repository;
+
+import com.planplaytogether.plan.domain.Plan;
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+
+/**
+ * Plans. "My plans" is a keyset page over {@code plan_members_user_active_idx (user_id, joined_at DESC, plan_id)}:
+ * order {@code joined_at DESC, plan_id ASC} exactly as the index, so no sort step is needed.
+ */
+public interface PlanRepository extends JpaRepository<Plan, UUID> {
+
+    /** Row-locks the plan to serialize membership changes (accept, leave, remove, transfer) and edits on it. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Plan p where p.id = :id")
+    Optional<Plan> findByIdForUpdate(UUID id);
+
+    @Query("""
+            select new com.planplaytogether.plan.repository.PlanAccessRow(p.id, p.currency, p.deletedAt, m.role, m.status)
+            from Plan p left join PlanMember m on m.key.planId = p.id and m.key.userId = :userId
+            where p.id = :planId""")
+    Optional<PlanAccessRow> findAccess(UUID planId, UUID userId);
+
+    @Query("""
+            select new com.planplaytogether.plan.repository.PlanDetailRow(
+                p.id, p.title, p.description, p.destination, p.startDate, p.endDate, p.currency, p.createdBy, p.version)
+            from Plan p where p.id = :planId and p.deletedAt is null""")
+    Optional<PlanDetailRow> findDetail(UUID planId);
+
+    @Query("""
+            select new com.planplaytogether.plan.repository.PlanCardRow(
+                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, m.joinedAt)
+            from PlanMember m join Plan p on p.id = m.key.planId
+            where m.key.userId = :userId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE
+              and p.deletedAt is null
+            order by m.joinedAt desc, m.key.planId asc""")
+    List<PlanCardRow> findMyPlansFirstPage(UUID userId, Limit limit);
+
+    @Query("""
+            select new com.planplaytogether.plan.repository.PlanCardRow(
+                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, m.joinedAt)
+            from PlanMember m join Plan p on p.id = m.key.planId
+            where m.key.userId = :userId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE
+              and p.deletedAt is null
+              and (m.joinedAt < :afterJoinedAt or (m.joinedAt = :afterJoinedAt and m.key.planId > :afterPlanId))
+            order by m.joinedAt desc, m.key.planId asc""")
+    List<PlanCardRow> findMyPlansAfter(UUID userId, Instant afterJoinedAt, UUID afterPlanId, Limit limit);
+}
