@@ -5,6 +5,10 @@ spring:
   application:
     name: planplaytogether
 
+  # Bearer tokens only: no Boot default in-memory user (and no "generated password" log line).
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+
   datasource:
     url: ${DB_URL}
     username: ${POSTGRES_USER}
@@ -44,6 +48,15 @@ spring:
   mail:
     host: ${MAIL_HOST}
     port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
 
   threads:
     virtual:
@@ -78,6 +91,10 @@ ppt:
     max-attempts: 5
     max-sends-per-window: 3
     send-window: 15m
+    max-failed-verifies-per-window: 10   # wrong codes per identifier, across all its challenges
+    failed-verify-window: 24h
+    magic-link-base-url: ${MAGIC_LINK_BASE_URL:https://ppt.app/auth/verify}
+    mail-from: ${MAIL_FROM:PlanPlayTogether <no-reply@ppt.app>}
   s3:
     endpoint: ${S3_ENDPOINT}
     region: ${S3_REGION:us-east-1}

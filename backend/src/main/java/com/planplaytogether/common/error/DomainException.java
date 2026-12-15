@@ -12,6 +12,9 @@ import java.util.Objects;
  */
 public class DomainException extends RuntimeException {
 
+    /** A detail (seconds) that the API layer also sends as the {@code Retry-After} header. */
+    public static final String RETRY_AFTER_SECONDS = "retryAfterSeconds";
+
     private final ErrorCode code;
     private final Map<String, Object> details;
 

@@ -30,6 +30,7 @@ document; change it in the same commit as any API change. The generated `docs/op
 }
 ```
 `message` is human-readable (English) and may be shown to users; clients branch on `code` only.
+`traceId` is also sent on every response as the `X-Trace-Id` header. `429` responses carry `Retry-After` (seconds).
 Validation errors use `details.fieldErrors: [{"field": "title", "message": "must not be blank"}]`.
 
 ## 2. Shared shapes
@@ -67,6 +68,30 @@ Validation errors use `details.fieldErrors: [{"field": "title", "message": "must
 ```
 Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier per 15 min. Magic link:
 `https://ppt.app/auth/verify?token=…` (Debug iOS builds only: `ppt://auth/verify?token=…`; Release builds register no custom scheme — Universal Links, Phase 4).
+
+- **Identifiers.** `EMAIL`: trimmed and lower-cased. `SMS`: E.164 after removing spaces, `-`, `.`, `(`, `)` (`"+49 151 1234-5678"` → `"+4915112345678"`).
+  Anything else → `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "identifier"`. The account is created on the
+  first successful verify (`isNewUser: true`); `otp/request` answers the same whether or not an account exists.
+- **`otp/request`:** a new request closes the identifier's earlier challenges — only the newest code and link work
+  (older ones answer `410 OTP_EXPIRED`). Errors: 4th send within the window → `429 RATE_LIMITED` with `Retry-After`
+  (seconds) and `details.retryAfterSeconds`; `channel: "SMS"` while the server has no SMS provider →
+  `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "channel"` (the app offers email instead).
+- **`otp/verify` errors:** every call, right or wrong, uses one of the 5 attempts. Wrong code or unknown `challengeId` →
+  `400 OTP_INVALID` (`details.remainingAttempts` when the challenge exists); code expired or challenge already used (by a
+  code or its magic link) → `410 OTP_EXPIRED`; attempts used up → `429 OTP_TOO_MANY_ATTEMPTS` with `Retry-After` = seconds
+  until a new code may be requested (`0` = now). The client then requests a new code. Independently, after 10 wrong
+  codes for one identifier within 24 h (across all its challenges) code sign-in for that identifier answers
+  `429 OTP_TOO_MANY_ATTEMPTS` with `Retry-After` until the window ends; the magic link keeps working.
+- **`magic-link/verify` errors:** unknown token → `400 OTP_INVALID`; expired or already used → `410 OTP_EXPIRED`. Code and
+  magic link belong to one challenge: whichever is used first wins.
+- **Sessions.** `expiresIn` is the access-token lifetime in seconds (900). Refresh tokens are opaque, valid 30 days, and
+  single-use: each `refresh` returns a new one. One sign-in = one session; sessions on different devices are independent.
+  `refresh` with an unknown, expired or revoked token → `401 UNAUTHENTICATED` (sign in again). Presenting an **already
+  rotated** token ends that whole session, including its newest token — so the client must serialize refreshes (one
+  in flight at a time) and store the new refresh token before using it. `logout` ends the session and always answers
+  `204`, also for unknown tokens.
+- **Bearer errors** on protected endpoints: missing/invalid token → `401 UNAUTHENTICATED`; expired → `401 TOKEN_EXPIRED`
+  (refresh, then retry once).
 
 ## 4. Users
 
@@ -283,7 +308,7 @@ caller leaves or is removed, the server drops their plan subscriptions.
 
 | HTTP | Code | When |
 |---|---|---|
-| 400 | `VALIDATION_FAILED` | Bean validation / malformed JSON (`details.fieldErrors`) |
+| 400 | `VALIDATION_FAILED` | Bean validation (`details.fieldErrors`) / malformed JSON. Other malformed-request errors (wrong HTTP method, unsupported content type …) keep their HTTP status (405, 415 …) with this code |
 | 400 | `OTP_INVALID` | Wrong code |
 | 401 | `UNAUTHENTICATED` | Missing/invalid token |
 | 401 | `TOKEN_EXPIRED` | Access token expired → refresh |
@@ -291,6 +316,7 @@ caller leaves or is removed, the server drops their plan subscriptions.
 | 403 | `NOT_PLAN_MEMBER` | Not an ACTIVE member of the plan |
 | 403 | `INVITE_NOT_VALID_FOR_USER` | REMOVED member using an invite created before their removal |
 | 404 | `USER_NOT_FOUND`, `PLAN_NOT_FOUND`, `EVENT_NOT_FOUND`, `EXPENSE_NOT_FOUND`, `SETTLEMENT_NOT_FOUND`, `INVITE_NOT_FOUND`, `MEDIA_NOT_FOUND` | |
+| 404 | `NOT_FOUND` | No such endpoint (unknown path) |
 | 409 | `HANDLE_TAKEN` | Handle already used |
 | 409 | `VERSION_CONFLICT` | Stale `version`; `details.currentVersion` |
 | 409 | `MEMBER_HAS_OPEN_BALANCE` | Leave/remove with non-zero balance |

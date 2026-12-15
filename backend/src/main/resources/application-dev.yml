@@ -10,12 +10,20 @@ spring:
       host: ${REDIS_HOST:localhost}
   mail:
     host: ${MAIL_HOST:localhost}
-    port: ${MAIL_PORT:1025}       # mailpit
+    port: ${MAIL_PORT:1025}       # mailpit: no auth, no TLS
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
 
 ppt:
   public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
   jwt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-bytes-long}
+  otp:
+    magic-link-base-url: ${MAGIC_LINK_BASE_URL:ppt://auth/verify}   # Debug iOS builds register ppt://
   s3:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}     # Garage (docker-compose.yml)
     region: ${S3_REGION:garage}                        # must match s3_region in infra/garage/garage.toml
