@@ -6,12 +6,12 @@ proof-of-payment settlements.
 
 ## Repo map
 - `backend/` — Java 21 (Gradle toolchain, auto-downloaded), Spring Boot 4.2, Spring Modulith 2.2, Gradle 9 Kotlin DSL. Package root `com.planplaytogether`; one package per module with a `package-info.java`. Flyway migrations in `backend/src/main/resources/db/migration/`.
-- `ios/` — Swift 6, SwiftUI, iOS 17+, `@Observable`, `NavigationStack`, async/await. `PlanPlayTogether.xcodeproj` uses **synchronized folders**: files added under `ios/PlanPlayTogether/` or `ios/PlanPlayTogetherTests/` are picked up automatically — don't edit `project.pbxproj` to add files. Environment URLs live in `ios/Config/*.xcconfig` → `Config/Info.plist` → `AppConfig`.
+- `ios/` — Swift 6, SwiftUI, iOS 17+, `@Observable`, `NavigationStack`, async/await. `PlanPlayTogether.xcodeproj` uses **synchronized folders**: files added under `ios/PlanPlayTogether/` or `ios/PlanPlayTogetherTests/` are picked up automatically — don't edit `project.pbxproj` to add files. Environment URLs live in `ios/Config/*.xcconfig` → Info.plist → `AppConfig`. Debug uses `Config/Info-Debug.plist` (adds the dev-only `ppt://` scheme), Release uses `Config/Info.plist` (no custom scheme; keep the two in sync).
 - `docs/api-contract.md` — **source of truth** for REST + STOMP contracts and error codes. Update it in the same change as any API change; iOS and backend must match it.
-- `docker-compose.yml` — postgres 16, redis 7, minio, mailpit.
+- `docker-compose.yml` — postgres 16, redis 7, Garage (S3-compatible, single-node; config in `infra/garage/`), mailpit. Docker runtime: OrbStack.
 
 ## Commands
-- Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, MinIO console: http://localhost:9001)
+- Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, Garage S3 API: http://localhost:3900, Garage admin UI: http://localhost:3903)
 - Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*` (Swagger: http://localhost:8080/swagger-ui)
 - Backend unit tests: `./gradlew test` · integration (Docker needed): `./gradlew integrationTest` · all: `./gradlew check`
 - Single test: `./gradlew test --tests "*SplitCalculatorTest"`

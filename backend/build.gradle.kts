@@ -93,7 +93,7 @@ tasks.test {
     }
 }
 
-// Integration tests: Testcontainers (PostgreSQL, Redis, MinIO). Needs Docker running.
+// Integration tests: Testcontainers (PostgreSQL, Redis, Garage). Needs Docker running.
 val integrationTest = tasks.register<Test>("integrationTest") {
     description = "Runs @Tag(\"integration\") tests against Testcontainers."
     group = LifecycleBasePlugin.VERIFICATION_GROUP

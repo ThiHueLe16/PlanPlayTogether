@@ -10,7 +10,7 @@ ppt:
   jwt:
     secret: test-only-secret-at-least-32-bytes-long-xxxxxxxx
   s3:
-    endpoint: http://localhost:9000
+    endpoint: http://localhost:3900
     bucket: ppt-test
     access-key: test
     secret-key: test-secret

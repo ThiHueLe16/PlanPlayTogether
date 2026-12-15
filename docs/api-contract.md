@@ -66,7 +66,7 @@ Validation errors use `details.fieldErrors: [{"field": "title", "message": "must
 { "accessToken": "eyJ…", "refreshToken": "…", "expiresIn": 900, "user": UserProfile, "isNewUser": true }
 ```
 Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier per 15 min. Magic link:
-`https://ppt.app/auth/verify?token=…` (dev: `ppt://auth/verify?token=…`).
+`https://ppt.app/auth/verify?token=…` (Debug iOS builds only: `ppt://auth/verify?token=…`; Release builds register no custom scheme — Universal Links, Phase 4).
 
 ## 4. Users
 

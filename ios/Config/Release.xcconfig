@@ -3,3 +3,6 @@
 // Production backend. Placeholder domain until hosting is decided (implementation plan §8).
 API_BASE_URL = https:/$()/api.ppt.app/api/v1
 WEBSOCKET_URL = wss:/$()/api.ppt.app/ws
+
+// Release Info.plist: no custom URL scheme (Universal Links only, Phase 4).
+APP_INFOPLIST_FILE = Config/Info.plist   // used only by the app target (INFOPLIST_FILE = $(APP_INFOPLIST_FILE))

@@ -22,7 +22,22 @@
     ],
     "deny": [
       "Read(./.env)",
-      "Read(./.env.*)"
+      "Read(./.env.local)",
+      "Read(./.env.*.local)",
+      "Read(./.env.development)",
+      "Read(./.env.dev)",
+      "Read(./.env.production)",
+      "Read(./.env.prod)",
+      "Read(./.env.staging)",
+      "Read(./.env.test)",
+      "Read(./.env.[!e]*)",
+      "Read(./.env.e[!x]*)",
+      "Read(./.env.ex[!a]*)",
+      "Read(./.env.exa[!m]*)",
+      "Read(./.env.exam[!p]*)",
+      "Read(./.env.examp[!l]*)",
+      "Read(./.env.exampl[!e]*)",
+      "Read(./.env.example?*)"
     ]
   }
 }

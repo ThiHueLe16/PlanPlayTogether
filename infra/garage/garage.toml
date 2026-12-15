@@ -1,0 +1,16 @@
+# Garage (S3-compatible object store) for LOCAL DEVELOPMENT ONLY — see docker-compose.yml.
+# Secrets (rpc secret, admin token, default key) come from environment variables, not this file.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+replication_factor = 1
+rpc_bind_addr = "[::]:3901"
+
+[s3_api]
+# Clients must sign requests for this region (application-dev.yml sets ppt.s3.region accordingly).
+s3_region = "garage"
+api_bind_addr = "[::]:3900"
+
+[admin]
+# Admin API + web UI (http://localhost:3903, log in with GARAGE_ADMIN_TOKEN).
+api_bind_addr = "[::]:3903"

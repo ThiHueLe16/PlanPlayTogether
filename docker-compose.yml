@@ -2,8 +2,6 @@
 # Start:  docker compose up -d      Stop: docker compose down      Reset data: docker compose down -v
 # Values come from .env (copy .env.example); defaults below are for local dev only.
 # Ports bind to 127.0.0.1 only, so the known dev passwords are not reachable from the network.
-# TODO: pin minio/minio and minio/mc to a release tag (MinIO's community image publishing changed in 2025;
-#       verify which registry/tag is current, or swap in another S3-compatible server).
 
 name: planplaytogether
 
@@ -37,40 +35,29 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: ["server", "/data", "--console-address", ":9001"]
+  # S3-compatible object store (Garage, single-node mode). On first start it creates the private
+  # bucket S3_BUCKET and an access key with read/write on it from the GARAGE_DEFAULT_* values.
+  # Admin API + web UI: http://localhost:3903 (token: GARAGE_ADMIN_TOKEN).
+  garage:
+    image: dxflrs/garage:v2.6.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ppt_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ppt_minio_password}
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-e0d3a08b59ddefcf3581c424671e8a43afffdd22b1f84d53a668b7d3182c2e0a}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-ppt_dev_garage_admin_token}
+      GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-ppt-media}
+      GARAGE_DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY:-GK84646ad8f3dc3ea55b0e1b9f}
+      GARAGE_DEFAULT_SECRET_KEY: ${S3_SECRET_KEY:-e35c20a871f2fa2ed9834452da50278afccfa47816c1b0ab578c20e29d3921fa}
     ports:
-      - "127.0.0.1:9000:9000"   # S3 API
-      - "127.0.0.1:9001:9001"   # web console
+      - "127.0.0.1:3900:3900"   # S3 API
+      - "127.0.0.1:3903:3903"   # admin API + web UI
     volumes:
-      - miniodata:/data
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+      - garagedata:/var/lib/garage
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "/garage", "status"]
       interval: 5s
       timeout: 3s
       retries: 10
-
-  # One-shot job: creates the private media bucket, then exits.
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ppt_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ppt_minio_password}
-      S3_BUCKET: ${S3_BUCKET:-ppt-media}
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
-      mc mb --ignore-existing local/$${S3_BUCKET} &&
-      mc anonymous set none local/$${S3_BUCKET}
-      "
-    restart: "no"
 
   # Catches all outgoing email (OTP codes, magic links). UI: http://localhost:8025
   mailpit:
@@ -82,4 +69,4 @@ services:
 volumes:
   pgdata:
   redisdata:
-  miniodata:
+  garagedata:
