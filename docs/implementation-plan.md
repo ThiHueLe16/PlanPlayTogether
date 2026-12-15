@@ -34,7 +34,7 @@ PlanPlayTogether/
 └── docker-compose.yml           # postgres:16, redis:7, garage (S3), mailpit (dev email), 
 ```
 Backend additions to the spec tree (each one class per file):
-- `common/money/` → `Money.java` (record: `long minor`, `Currency`), `CurrencyMinorUnits.java`, `FxRate.java` (record, `BigDecimal` scale 8), `FxConverter.java`
+- `common/money/` → `Money.java` (record: `long amountMinor`, `String currency` validated against the fixed `CurrencyMinorUnits` allowlist), `CurrencyMinorUnits.java`, `FxRate.java` (record, `BigDecimal` scale 8), `FxConverter.java`
 - `fx/` module → `FxController.java` (suggested-rate endpoint), `FxRateProvider.java` (interface), `FrankfurterFxRateProvider.java` (ECB-based free API impl), `CachedFxRateService.java` (Redis cache, 1h TTL; returns empty on provider failure so the user just types the rate)
 - `common/idempotency/` → `IdempotencyKey.java` (entity), `IdempotencyRepository.java`, `IdempotencyService.java`
 - `common/pagination/` → `CursorPage.java`, `CursorCodec.java`
@@ -63,8 +63,8 @@ Backend additions to the spec tree (each one class per file):
 - `FxConverter` — `converted = round_HALF_EVEN(original_minor × rate × 10^(planExp − origExp))`; handles 0-decimal currencies (JPY) and 3-decimal (KWD) via `CurrencyMinorUnits`. Splits run on the converted plan-currency amount.
   - **Snapshot rule:** conversion happens once, when the expense is saved (or when the user edits amount/rate). The stored `fx_rate` + `amount_minor` are the only inputs to balances — balances are never recomputed from live rates. Same currency ⇒ `fx_rate = 1`, source `NONE`.
   - Tests: re-running balances after the provider returns a different rate yields identical results.
-- `PairwiseBalanceCalculator` (replaces spec's `BalanceSimplifier` name → `BalanceSimplifier.java` kept as the class name for spec alignment): for each expense split where `debtor ≠ payer`, add `share` to edge (debtor→payer); subtract CONFIRMED settlements; net each unordered pair into one directed edge. No transitive re-routing.
-- `SettlementStateMachine` — `PENDING_CONFIRMATION → CONFIRMED | REJECTED`; `REJECTED` is terminal (debtor creates a new one); only creditor may confirm/reject; only debtor may cancel while pending (`CANCELLED`).
+- `PairwiseBalanceCalculator` (the spec's `BalanceSimplifier`; renamed because nothing is simplified/re-routed): for each expense split where `debtor ≠ payer`, add `share` to edge (debtor→payer); subtract CONFIRMED settlements; net each unordered pair into one directed edge. No transitive re-routing.
+- `SettlementStateMachine` — `PENDING_CONFIRMATION → CONFIRMED | REJECTED | CANCELLED`; `REJECTED` is terminal (debtor creates a new one); only creditor may confirm/reject; only debtor may cancel while pending (`CANCELLED`).
 - Tests (JUnit 5 + AssertJ + jqwik property tests): non-participants (D) get no split and zero balance; sum of splits always == total; no negative shares; 1¢/3 people; JPY↔EUR conversion; pair netting; settlement over-payment rejected (`SETTLEMENT_EXCEEDS_BALANCE`); illegal transitions throw.
 
 ### Phase 3 — Backend features (each with Testcontainers integration tests)
@@ -112,7 +112,7 @@ All ids `UUID` (v7 generated in app), timestamps `timestamptz`, money `BIGINT` +
 **Efficient access patterns**
 | Use case | How |
 |---|---|
-| Balances (hot path) | **One SQL aggregate**, no loading of entities: `SELECT s.user_id AS debtor, s.paid_by AS creditor, SUM(s.share_minor) FROM expense_splits s JOIN expenses e ON e.id = s.expense_id WHERE s.plan_id = :plan AND e.deleted_at IS NULL AND s.user_id <> s.paid_by GROUP BY 1,2`, plus `SELECT from_user,to_user,SUM(amount_minor) FROM settlements WHERE plan_id=:plan AND status='CONFIRMED' GROUP BY 1,2`. Netting per pair happens in Java (`BalanceSimplifier`, pure, unit-tested). Index `expense_splits(plan_id, user_id, paid_by) INCLUDE (share_minor)`. |
+| Balances (hot path) | **One SQL aggregate**, no loading of entities: `SELECT s.user_id AS debtor, s.paid_by AS creditor, SUM(s.share_minor) FROM expense_splits s JOIN expenses e ON e.id = s.expense_id WHERE s.plan_id = :plan AND e.deleted_at IS NULL AND s.user_id <> s.paid_by GROUP BY 1,2`, plus `SELECT from_user,to_user,SUM(amount_minor) FROM settlements WHERE plan_id=:plan AND status='CONFIRMED' GROUP BY 1,2`. Netting per pair happens in Java (`PairwiseBalanceCalculator`, pure, unit-tested). Index `expense_splits(plan_id, user_id, paid_by) INCLUDE (share_minor)`. |
 | Dashboard "my balance" across all plans | single query grouped by plan_id for the current user, same index; unread counts from `chat_messages` vs `plan_members.last_read_message_id` in one query |
 | Plan list | keyset pagination on `(created_at, id)` over `plan_members` where `status='ACTIVE'` joined to non-deleted plans; index `plan_members(user_id, status)` |
 | Chat history | keyset pagination `WHERE plan_id=:p AND (created_at,id) < (:c,:i) ORDER BY created_at DESC, id DESC LIMIT 50`; index `chat_messages(plan_id, created_at DESC, id DESC)` |
@@ -487,7 +487,7 @@ Owner with other members → "Transfer ownership first" with a member picker. Fo
 ---
 
 ## 7. Verification
-- **Backend:** `./gradlew test` — unit (SplitCalculator/FxConverter/BalanceSimplifier/SettlementStateMachine incl. jqwik properties), `ApplicationModulesTest` (module boundaries), Testcontainers ITs per controller (Postgres+Redis+Garage). Manual: `docker compose up`, `./gradlew bootRun`, Swagger UI at `/swagger-ui`, OTP code visible in mailpit (`localhost:8025`) / logs.
+- **Backend:** `./gradlew test` — unit (SplitCalculator/FxConverter/PairwiseBalanceCalculator/SettlementStateMachine incl. jqwik properties), `ApplicationModulesTest` (module boundaries), Testcontainers ITs per controller (Postgres+Redis+Garage). Manual: `docker compose up`, `./gradlew bootRun`, Swagger UI at `/swagger-ui`, OTP code visible in mailpit (`localhost:8025`) / logs.
 - **End-to-end scenario script** (`docs/e2e-munich.http` for IntelliJ/VS Code REST client): 4 users sign up → create plan → invite & join → add events Day1/2 (dinner with attendees A,B,C) → log EUR + JPY expenses (dinner excludes D) → check balances match §4 examples (D = 0) → D leaves successfully; B tries to leave → `MEMBER_HAS_OPEN_BALANCE` → settle with proof → confirm → balances zero → delete event (expenses moved) → delete plan with wrong title (422) then correct title → restore → delete again; purge job test with clock advanced 30 days.
 - **iOS:** `xcodebuild test` (ViewModel tests with mock repositories, Money formatting tests), SwiftUI previews for every screen with fixture data, run on simulator against local backend; test invite universal link via `xcrun simctl openurl booted https://ppt.app/i/<token>` (custom scheme `ppt://` is registered in **Debug builds only** via `Config/Info-Debug.plist`; Release uses `Config/Info.plist` without it).
 
@@ -635,7 +635,7 @@ Backend (run from `backend/`):
 - Unit: `./gradlew test` (excludes JUnit `@Tag("integration")`)
 - Integration: `./gradlew integrationTest` (only `@Tag("integration")`, Testcontainers)
 - Full: `./gradlew check`
-- Targeted class/method: `./gradlew test --tests "com.planplaytogether.expense.service.SplitCalculatorTest"` / `--tests "*SplitCalculatorTest.equalSplit*"`
+- Targeted class/method: `./gradlew test --tests "com.planplaytogether.expense.domain.SplitCalculatorTest"` / `--tests "*SplitCalculatorTest.equalSplit*"`
 - Integration tests (Testcontainers) need Docker running: check with `docker info` first; if unavailable, report it instead of failing silently.
 - Module boundaries: `./gradlew test --tests "*ApplicationModulesTest"`
 - Reports: `backend/build/reports/tests/test/index.html`, XML in `backend/build/test-results/test/`.

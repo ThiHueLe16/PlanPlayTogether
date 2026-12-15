@@ -12,7 +12,7 @@ Backend (run from `backend/`):
 - Unit: `./gradlew test` (excludes JUnit `@Tag("integration")`)
 - Integration: `./gradlew integrationTest` (only `@Tag("integration")`, Testcontainers)
 - Full: `./gradlew check`
-- Targeted class/method: `./gradlew test --tests "com.planplaytogether.expense.service.SplitCalculatorTest"` / `--tests "*SplitCalculatorTest.equalSplit*"`
+- Targeted class/method: `./gradlew test --tests "com.planplaytogether.expense.domain.SplitCalculatorTest"` / `--tests "*SplitCalculatorTest.equalSplit*"`
 - Integration tests need Docker running: check with `docker info` first; if unavailable, report it instead of failing silently.
 - Module boundaries: `./gradlew test --tests "*ApplicationModulesTest"`
 - Reports: `backend/build/reports/tests/test/index.html`, XML in `backend/build/test-results/test/`.
