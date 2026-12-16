@@ -18,7 +18,10 @@ public interface PlanBalances {
     /** The member's overall net per plan (+ owed to them), minor units of each plan's currency; absent = 0. */
     Map<UUID, Long> netByPlan(UUID userId, Collection<UUID> planIds);
 
-    /** Every non-zero pairwise balance of the member in the plan; empty = may leave / be removed. */
+    /**
+     * Every non-zero pairwise balance of the member in the plan, plus every counterparty of a settlement still
+     * pending with them (a confirmation would create a balance after they left); empty = may leave / be removed.
+     */
     List<OpenBalance> openBalances(UUID planId, UUID userId);
 
     /** Every open pairwise balance of the plan, each pair once in the direction of the debt (deletion preview). */

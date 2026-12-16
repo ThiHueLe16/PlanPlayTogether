@@ -51,13 +51,13 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - expenses and balances
   - `Idempotency-Key` handling (`common/idempotency`)
   - media/S3 slice (uploads, `complete`, `MediaLibrary`, `media_deletions` outbox and `MediaCleanupJob`, receipts)
+  - settlements (create, list, confirm, reject, cancel; `SettlementChangedEvent`)
 - **Cross-module patterns in use:**
-  - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense.
+  - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense/settlement.
   - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference; release after flushing).
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - **Settlements:** create (idem, proof = READY `PROOF` upload), list, confirm, reject, cancel. Use `SettlementStateMachine` / `SettlementCreationPolicy`.
-  - Then the remaining endpoints: fx `GET /fx/suggested-rate`, chat REST + STOMP, `GET /users/{userId}`, plan covers.
+  - The remaining endpoints: fx `GET /fx/suggested-rate`, chat REST + STOMP, `GET /users/{userId}`, plan covers.
   - Then polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations

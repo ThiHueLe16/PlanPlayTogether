@@ -142,9 +142,9 @@ public class MembershipService {
         Map<UUID, UserSummary> summaries = users.summariesOf(open.stream().map(OpenBalance::otherUserId).toList());
         List<OpenBalanceDetail> details = open.stream()
                 .map(balance -> new OpenBalanceDetail(summaries.get(balance.otherUserId()),
-                        Money.of(balance.netMinor(), currency)))
+                        Money.of(balance.netMinor(), currency), balance.pendingSettlementId()))
                 .toList();
         throw new DomainException(ErrorCode.MEMBER_HAS_OPEN_BALANCE,
-                "All balances in this plan must be settled first.", Map.of("balances", details));
+                "All balances in this plan must be settled first, and no payment may be waiting for confirmation.", Map.of("balances", details));
     }
 }

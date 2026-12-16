@@ -15,7 +15,7 @@ document; change it in the same commit as any API change. The generated `docs/op
 | Money | `{"amountMinor": 1450, "currency": "EUR"}` — integer minor units + ISO-4217 code. Never floats. Only currencies on the server's fixed allowlist (`CurrencyMinorUnits`, mirrored on iOS) are accepted, else `400 VALIDATION_FAILED`; their exponents (JPY 0, EUR 2, KWD 3 …) never change. |
 | Exchange rates | Decimal **string** with up to 8 decimals: `"0.00620000"`. Meaning: 1 unit of `from` = rate × `to`. |
 | Auth | `Authorization: Bearer <accessToken>` on every endpoint except those marked **public** |
-| Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**: required, 1–100 visible ASCII characters (a UUID is recommended), else `400 VALIDATION_FAILED` (field `Idempotency-Key`). Keys are per user. Same key + same body within 24h replays the first **successful** response with the header `Idempotent-Replayed: true` (same JSON; key order may differ); same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → the server waits up to 3 s for it, then replays its answer or returns `409 REQUEST_IN_PROGRESS` (retry shortly). Failed requests (any non-2xx) are not stored, so the key may be retried with a corrected body. A replay returns the stored answer without re-checking access (the caller already received it). Bodies of (idem) requests are limited to 256 KB (`400`, field `body`) |
+| Idempotency | `Idempotency-Key: <uuid>` header where marked **(idem)**: required, 1–100 visible ASCII characters (a UUID is recommended), else `400 VALIDATION_FAILED` (field `Idempotency-Key`). Keys are per user. Same key + same body within 24h replays the first **successful** response with the header `Idempotent-Replayed: true` (same JSON; key order may differ); same key + different body → `422 IDEMPOTENCY_KEY_REUSED`; same key while the first request is still running → the server waits up to 3 s for it, then replays its answer or returns `409 REQUEST_IN_PROGRESS` (retry shortly). Failed requests (any non-2xx) are not stored, so the key may be retried with a corrected body. A replay returns the stored answer without re-checking access (the caller already received it); signed URLs in it (`proofUrl`, `receiptUrl`, …) may have expired, so reload the resource before showing them. Bodies of (idem) requests are limited to 256 KB (`400`, field `body`) |
 | Optimistic locking | Updatable resources carry `version`. PATCH bodies must include the `version` they were based on; mismatch → `409 VERSION_CONFLICT` |
 | Pagination | `?cursor=<opaque>&limit=<n>` → `{"items": [...], "nextCursor": "..."}`. `nextCursor` is omitted on the last page. Default `limit` 30, max 100 |
 | Plan scope | Any `/plans/{planId}/…`, `/events/…`, `/expenses/…`, `/settlements/…` call requires the caller to be an **ACTIVE** member of a **non-deleted** plan, else `403 NOT_PLAN_MEMBER` (deleted plans answer `404 PLAN_NOT_FOUND`). Exception: `POST /plans/{planId}/restore`, see §6 |
@@ -167,7 +167,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `GET /plans/deleted` | me | – | `[{"id", "title", "deletedAt", "purgeAfter"}]` — deleted plans I can restore (`deleted_by` = me) |
 | `POST /plans/{planId}/restore` | the user who deleted it (`deleted_by`), even if their membership is no longer ACTIVE | – | `PlanDetail`; the restorer becomes ACTIVE OWNER again (any previous owner becomes MEMBER). After purge → `410 PLAN_PURGED` |
 | `GET /plans/{planId}/members?includeFormer=false` | member | – | `[{"user": UserSummary, "role", "status": "ACTIVE"\|"LEFT"\|"REMOVED", "joinedAt", "leftAt"?}]` |
-| `POST /plans/{planId}/leave` | member | – | `204`. Non-zero balance → `409 MEMBER_HAS_OPEN_BALANCE` (`details.balances: [{"with": UserSummary, "net": Money}]`); OWNER with other active members → `409 OWNER_MUST_TRANSFER`. Last active member leaving soft-deletes the plan |
+| `POST /plans/{planId}/leave` | member | – | `204`. Non-zero balance, or a settlement with someone still `PENDING_CONFIRMATION` → `409 MEMBER_HAS_OPEN_BALANCE` (`details.balances: [{"with": UserSummary, "net": Money, "pendingSettlementId"?}]`; `net` may be 0 when only a settlement is pending); OWNER with other active members → `409 OWNER_MUST_TRANSFER`. Last active member leaving soft-deletes the plan |
 | `DELETE /plans/{planId}/members/{userId}` | OWNER | – | `204`; same balance rule |
 | `POST /plans/{planId}/transfer-ownership` | OWNER | `{"newOwnerId"}` | `204` (old owner becomes MEMBER) |
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
@@ -297,7 +297,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `GET /plans/{planId}/balances` | member | – | see below |
 | `GET /plans/{planId}/balances/with/{userId}` | member | – | `{"with": UserSummary, "net": Money, "items": [{"type": "EXPENSE"\|"SETTLEMENT", "id", "title"?, "date", "effect": Money /* signed, my view */}]}` — the audit trail behind one pairwise number, newest first: every non-deleted expense where one paid and the other has a non-zero share, and every CONFIRMED settlement between the two (`title` = its note, `date` = when confirmed); `net` = sum of `effect`. `userId` must be or have been a member (`404 USER_NOT_FOUND`); yourself → `400` (field `userId`) |
 | `POST /plans/{planId}/settlements` **(idem)** | debtor | `{"toUserId", "amount": Money, "proofMediaId", "note"?}` | `201 Settlement` (`PENDING_CONFIRMATION`) |
-| `GET /plans/{planId}/settlements?status=` | member | – | `[Settlement]` |
+| `GET /plans/{planId}/settlements?status=&cursor=&limit=` | member | – | page of `Settlement`, newest first; `status` = only that status (unknown value → `400 VALIDATION_FAILED`); `limit` 1–100, default 30 (field `limit`) |
 | `POST /settlements/{settlementId}/confirm` **(idem)** | creditor | – | `Settlement` (`CONFIRMED`) |
 | `POST /settlements/{settlementId}/reject` **(idem)** | creditor | `{"reason"}` | `Settlement` (`REJECTED`) |
 | `POST /settlements/{settlementId}/cancel` | debtor | – | `Settlement` (`CANCELLED`) |
@@ -371,16 +371,30 @@ that involves a former member can no longer change amount, payer, split or parti
 title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
 
 ### Settlement
-**Not yet served:** the settlement endpoints and `GET /fx/suggested-rate` (fx module). Balances already count CONFIRMED settlements and show `pendingSettlementId`.
+**Not yet served:** `GET /fx/suggested-rate` (fx module).
 ```jsonc
 { "id", "from": UserSummary, "to": UserSummary, "amount": Money, "proofUrl", "note"?,
   "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,
   "createdAt", "decidedAt"?, "version" }
 ```
-Rules: only the debtor creates it (`403 FORBIDDEN`); amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE`);
-currency = plan currency (`422 CURRENCY_MISMATCH`);
-only one PENDING settlement per pair at a time (`409 SETTLEMENT_ALREADY_PENDING`); illegal transition → `409 INVALID_SETTLEMENT_TRANSITION`;
-acting on a settlement you are not the right party for → `403 FORBIDDEN` (checked before the state).
+Rules:
+- The caller is always the debtor (`from`); `toUserId` is the creditor and must be another ACTIVE member (yourself → `400`,
+  field `toUserId`; not an active member → `422 PARTICIPANT_NOT_MEMBER` with `details.userIds`).
+- amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE` with `details.owedMinor`, `details.requestedMinor`;
+  a caller who owes the recipient nothing gets this too, with `owedMinor: 0`); `amount.amountMinor` ≥ 1;
+  `amount.currency` on the allowlist (field `amount.currency`) and = plan currency (`422 CURRENCY_MISMATCH`).
+- `proofMediaId` is required: a READY `PROOF` upload of the caller (§5; `404 MEDIA_NOT_FOUND` / `422 MEDIA_NOT_READY`, field
+  `proofMediaId`). `note` ≤ 500 characters, trimmed, newlines allowed; blank = none.
+- Only one PENDING settlement per pair (either direction) at a time: `409 SETTLEMENT_ALREADY_PENDING` with
+  `details.settlementId` of the pending one.
+- confirm/reject: the creditor; cancel: the debtor. Anyone else (incl. other members) → `403 FORBIDDEN`, checked before the
+  state; a decided settlement → `409 INVALID_SETTLEMENT_TRANSITION`. `reject` needs `reason` (1–500 characters, field `reason`).
+  Unknown settlement, or one of a plan you can't see → `404 SETTLEMENT_NOT_FOUND` / `403 NOT_PLAN_MEMBER` (plan scope, §1).
+- Neither party can leave or be removed while the settlement is pending (`409 MEMBER_HAS_OPEN_BALANCE` with
+  `pendingSettlementId`, §6): cancel/reject or confirm it first. Parties who left later are shown with `isFormerMember`.
+- Creates for one pair are serialised: of two concurrent requests one wins, the other gets `409 SETTLEMENT_ALREADY_PENDING`
+  with its id. A confirmation racing a create is seen by it, so a debt is never paid twice.
+- Every create/confirm/reject/cancel publishes `SettlementChangedEvent` (chat will write a SYSTEM message).
 The balance limit is checked when the settlement is **created**, not again on confirm: if the debt shrank meanwhile (an
 expense was deleted), the money still moved, so the pair flips and the creditor now owes the difference.
 
@@ -429,7 +443,7 @@ caller leaves or is removed, the server drops their plan subscriptions.
 | 404 | `NOT_FOUND` | No such endpoint (unknown path) |
 | 409 | `HANDLE_TAKEN` | Handle already used |
 | 409 | `VERSION_CONFLICT` | Stale `version`; `details.currentVersion` |
-| 409 | `MEMBER_HAS_OPEN_BALANCE` | Leave/remove with non-zero balance |
+| 409 | `MEMBER_HAS_OPEN_BALANCE` | Leave/remove with a non-zero balance or a pending settlement |
 | 409 | `OWNER_MUST_TRANSFER` | Owner leaving while others remain |
 | 409 | `INVALID_SETTLEMENT_TRANSITION` | e.g. confirming a cancelled settlement |
 | 409 | `SETTLEMENT_ALREADY_PENDING` | A pending settlement already exists for this pair (either direction) |
