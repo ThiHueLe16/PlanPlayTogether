@@ -288,7 +288,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 
 | Method & path | Who | Request | Response |
 |---|---|---|---|
-| `GET /fx/suggested-rate?from=JPY&to=EUR` | any user | – | `200 {"from", "to", "rate": "0.00620000", "source": "ECB", "asOf"}` or `204` when no rate is available (client shows an empty, editable field) |
+| `GET /fx/suggested-rate?from=JPY&to=EUR` | any signed-in user | – | `200 {"from", "to", "rate": "0.00620000", "source": "ECB", "asOf"}` or `204` when no rate is available (client shows an empty, editable field); see "Suggested rate" below |
 | `GET /plans/{planId}/expenses?eventId=&cursor=&limit=` | member | – | page of `ExpenseSummary`, newest first; `eventId` = only that event's expenses |
 | `POST /plans/{planId}/expenses` **(idem)** | member | see below | `201 ExpenseDetail` |
 | `GET /expenses/{expenseId}` | member | – | `ExpenseDetail` |
@@ -370,8 +370,16 @@ the payer and every participant of a **new** expense must be ACTIVE (`422 PARTIC
 that involves a former member can no longer change amount, payer, split or participants (`409 EXPENSE_HAS_FORMER_MEMBER`;
 title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
 
+### Suggested rate
+- `from`/`to`: upper-case codes on the currency allowlist, and different (`400`, field `from` / `to`; same currency needs no rate).
+- 1 `from` = `rate` `to` (major units), the European Central Bank reference rate via Frankfurter (`source: "ECB"`), rounded
+  half-even to 8 decimals so it can be echoed unchanged as `fx.rate` with `source: "SUGGESTED"` and this `asOf`.
+  `asOf` = the ECB reference day at 16:00 Frankfurt time (CET/CEST; rates are published on working days, weekends show Friday's).
+- `204` when the provider does not quote the pair (ECB covers ~30 currencies — e.g. no VND, KWD, AED), is unreachable,
+  or the rate rounds to 0. Answers are cached for 1 h (provider failures for 1 min), so the rate can be up to an hour old.
+- A suggestion only: expenses store the rate the user confirmed and never re-read it.
+
 ### Settlement
-**Not yet served:** `GET /fx/suggested-rate` (fx module).
 ```jsonc
 { "id", "from": UserSummary, "to": UserSummary, "amount": Money, "proofUrl", "note"?,
   "status": "PENDING_CONFIRMATION"|"CONFIRMED"|"REJECTED"|"CANCELLED", "rejectReason"?,

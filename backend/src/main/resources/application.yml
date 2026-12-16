@@ -44,6 +44,9 @@ spring:
     redis:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
+      # Fail fast instead of Lettuce's 60 s default: callers (FX cache, auth counters) must not hang on a stuck Redis.
+      timeout: 500ms
+      connect-timeout: 1s
 
   mail:
     host: ${MAIL_HOST}
@@ -122,4 +125,6 @@ ppt:
     tombstone-retention: 90d         # how long restore answers 410 PLAN_PURGED instead of 404
   fx:
     provider-base-url: https://api.frankfurter.dev/v1
-    cache-ttl: 1h
+    provider-timeout: 3s
+    cache-ttl: 1h                    # a rate (or "no rate for this pair") is reused this long
+    failure-cache-ttl: 1m            # provider down → 204 without asking it again for this long
