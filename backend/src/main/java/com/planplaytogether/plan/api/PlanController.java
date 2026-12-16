@@ -48,7 +48,8 @@ public class PlanController {
     public PlanDetailView create(@AuthenticationPrincipal CurrentUser currentUser,
             @Valid @RequestBody CreatePlanRequest request) {
         return plans.create(currentUser.id(), new NewPlan(request.title(), request.description(),
-                request.destination(), request.startDate(), request.endDate(), request.currency()));
+                request.destination(), request.startDate(), request.endDate(), request.currency(),
+                request.coverMediaId()));
     }
 
     @GetMapping("/{planId}")
@@ -61,6 +62,6 @@ public class PlanController {
             @Valid @RequestBody UpdatePlanRequest request) {
         return plans.update(planId, currentUser.id(), new PlanChanges(request.title(), request.description(),
                 request.destination(), request.startDate(), request.endDate(), request.currency(),
-                request.version()));
+                request.coverMediaId(), request.version()));
     }
 }

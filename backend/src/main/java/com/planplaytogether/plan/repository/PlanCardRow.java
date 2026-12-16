@@ -12,5 +12,6 @@ public record PlanCardRow(
         LocalDate startDate,
         LocalDate endDate,
         String currency,
+        UUID coverMediaId,
         Instant joinedAt) {
 }

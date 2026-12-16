@@ -1,6 +1,7 @@
 package com.planplaytogether.plan.api;
 
 import com.planplaytogether.ApiTestSupport;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -179,6 +180,89 @@ class PlanControllerIT extends ApiTestSupport {
                 .andExpect(status().isOk());
     }
 
+    // ---------------------------------------------------------------- cover
+
+    @Test
+    void coverIsSetOnCreateAndShownInDetailAndList() throws Exception {
+        TestUser anna = newUser();
+        UUID cover = upload(anna, "PLAN_COVER");
+        String created = createWith(anna, "\"coverMediaId\":\"" + cover + "\"")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.coverUrl").isString())
+                .andExpect(jsonPath("$.version").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String planId = JsonPath.read(created, "$.id");
+        createPlan(anna, "No cover");
+
+        getAs(anna, "/api/v1/plans")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].coverUrl").doesNotExist())
+                .andExpect(jsonPath("$.items[1].id").value(planId))
+                .andExpect(jsonPath("$.items[1].coverUrl").isString());
+        assertThat(jdbc.queryForObject("SELECT plan_id FROM media_objects WHERE id = ?", UUID.class, cover))
+                .hasToString(planId);
+    }
+
+    @Test
+    void ownerReplacesAndRemovesTheCover() throws Exception {
+        TestUser anna = newUser();
+        UUID planId = createPlan(anna);
+        String url = "/api/v1/plans/" + planId;
+        UUID first = upload(anna, "PLAN_COVER");
+        UUID second = upload(anna, "PLAN_COVER");
+
+        patchAs(anna, url, "{\"coverMediaId\":\"" + first + "\",\"version\":0}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").isString())
+                .andExpect(jsonPath("$.version").value(1));
+        patchAs(anna, url, "{\"coverMediaId\":\"" + first + "\",\"version\":1}")   // same cover: no change
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        patchAs(anna, url, "{\"title\":\"Renamed\",\"version\":1}")              // absent: cover kept
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").isString());
+        patchAs(anna, url, "{\"coverMediaId\":\"" + second + "\",\"version\":2}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3));
+        assertThat(mediaExists(first)).isFalse();   // replaced cover released (file queued for deletion)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_deletions WHERE object_key = ?", Long.class,
+                "upload/" + first)).isOne();
+
+        patchAs(anna, url, "{\"coverMediaId\":null,\"version\":3}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").doesNotExist())
+                .andExpect(jsonPath("$.version").value(4));
+        assertThat(mediaExists(second)).isFalse();
+    }
+
+    @Test
+    void coverMustBeMyOwnUnusedReadyPlanCoverUpload() throws Exception {
+        TestUser anna = newUser();
+        TestUser ben = newUser();
+        UUID planId = createPlan(anna);
+        join(anna, planId, ben);
+        String url = "/api/v1/plans/" + planId;
+
+        expectCoverError(patchAs(anna, url, cover(upload(ben, "PLAN_COVER"), 0)), 404, "MEDIA_NOT_FOUND");
+        expectCoverError(patchAs(anna, url, cover(upload(anna, "AVATAR"), 0)), 404, "MEDIA_NOT_FOUND");
+        expectCoverError(patchAs(anna, url, cover(UUID.randomUUID(), 0)), 404, "MEDIA_NOT_FOUND");
+        expectCoverError(patchAs(anna, url, cover(uploadOnly(anna, "PLAN_COVER", PNG), 0)), 422, "MEDIA_NOT_READY");
+        UUID used = upload(anna, "PLAN_COVER");
+        createWith(anna, "\"coverMediaId\":\"" + used + "\"").andExpect(status().isCreated());
+        expectCoverError(patchAs(anna, url, cover(used, 0)), 404, "MEDIA_NOT_FOUND");
+        expectCoverError(createWith(anna, "\"coverMediaId\":\"" + upload(anna, "EVENT_PHOTO") + "\""),
+                404, "MEDIA_NOT_FOUND");
+        expectError(patchAs(anna, url, "{\"coverMediaId\":\"not-a-uuid\",\"version\":0}"), 400,
+                "VALIDATION_FAILED");
+
+        UUID bens = upload(ben, "PLAN_COVER");
+        expectError(patchAs(ben, url, cover(bens, 0)), 403, "FORBIDDEN");
+        expectError(patchAs(newUser(), url, cover(bens, 0)), 403, "NOT_PLAN_MEMBER");
+        getAs(anna, url).andExpect(jsonPath("$.coverUrl").doesNotExist()).andExpect(jsonPath("$.version").value(0));
+        assertThat(jdbc.queryForObject("SELECT attached_at IS NULL FROM media_objects WHERE id = ?", Boolean.class,
+                bens)).isTrue();   // a refused PATCH leaves the upload free
+    }
+
     @Test
     void plansNeedAToken() throws Exception {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/plans"))
@@ -186,6 +270,20 @@ class PlanControllerIT extends ApiTestSupport {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private static String cover(UUID mediaId, long version) {
+        return "{\"coverMediaId\":\"" + mediaId + "\",\"version\":" + version + "}";
+    }
+
+    private static void expectCoverError(org.springframework.test.web.servlet.ResultActions result, int status,
+            String code) throws Exception {
+        expectError(result, status, code);
+        result.andExpect(jsonPath("$.details.field").value("coverMediaId"));
+    }
+
+    private boolean mediaExists(UUID mediaId) {
+        return jdbc.queryForObject("SELECT count(*) FROM media_objects WHERE id = ?", Long.class, mediaId) > 0;
+    }
 
     private org.springframework.test.web.servlet.ResultActions createWith(TestUser user, String override)
             throws Exception {

@@ -12,6 +12,7 @@ public record PlanDetailRow(
         LocalDate startDate,
         LocalDate endDate,
         String currency,
+        UUID coverMediaId,
         UUID createdBy,
         long version) {
 }

@@ -5,6 +5,8 @@ import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.pagination.CursorPage;
 import com.planplaytogether.common.pagination.InstantIdCursor;
+import com.planplaytogether.media.MediaKind;
+import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanRole;
@@ -32,11 +34,14 @@ import org.springframework.transaction.annotation.Transactional;
  * Plans: create, "my plans" (keyset pages), detail, edit. Editing is OWNER-only and optimistic ({@code version}).
  * A currency change is refused by the schema once any expense or settlement (also soft-deleted) uses the plan
  * currency; that FK violation becomes {@code 409 PLAN_CURRENCY_LOCKED}.
+ * <p>The cover ({@code coverMediaId}) is a {@code PLAN_COVER} upload of the caller, attached through
+ * {@link MediaLibrary}; a replaced or removed cover is released after the flush, which queues its file for deletion.
  */
 @Service
 public class PlanService {
 
     static final int DEFAULT_PAGE_SIZE = 30;
+    private static final String COVER_FIELD = "coverMediaId";
     private static final String[] CURRENCY_LOCK_CONSTRAINTS = {"expenses_plan_currency_fk", "settlements_plan_currency_fk"};
 
     private final PlanRepository plans;
@@ -44,14 +49,17 @@ public class PlanService {
     private final PlanAccessGuard access;
     private final PlanViewAssembler views;
     private final ObjectProvider<PlanScheduleGuard> scheduleGuard;
+    private final MediaLibrary media;
     private final Clock clock;
 
     public PlanService(PlanRepository plans, PlanMemberRepository members, PlanAccessGuard access,
-            PlanViewAssembler views, ObjectProvider<PlanScheduleGuard> scheduleGuard, Clock clock) {
+            PlanViewAssembler views, ObjectProvider<PlanScheduleGuard> scheduleGuard, MediaLibrary media,
+            Clock clock) {
         this.plans = plans;
         this.members = members;
         this.access = access;
         this.views = views;
+        this.media = media;
         this.scheduleGuard = scheduleGuard;
         this.clock = clock;
     }
@@ -70,6 +78,11 @@ public class PlanService {
                 currency, userId, now));
         members.save(PlanMember.join(plan.getId(), userId, PlanRole.OWNER, now));
         members.flush();
+        if (request.coverMediaId() != null) {
+            // The plan row exists now (media_objects.plan_id references it); nobody else can see it yet.
+            media.attach(request.coverMediaId(), userId, MediaKind.PLAN_COVER, plan.getId(), COVER_FIELD);
+            plans.setInitialCover(plan.getId(), request.coverMediaId());
+        }
         return views.detail(userId, plan.getId(), PlanRole.OWNER);
     }
 
@@ -140,6 +153,18 @@ public class PlanService {
                 plan.changeCurrency(currency, now);
             }
         }
+        UUID replacedCover = null;
+        if (changes.coverMediaId() != null) {
+            UUID cover = changes.coverMediaId().orElse(null);
+            if (!Objects.equals(cover, plan.getCoverMediaId())) {
+                if (cover != null) {
+                    // The plan row is locked FOR UPDATE, which covers attach's lockForContentChange requirement.
+                    media.attach(cover, userId, MediaKind.PLAN_COVER, planId, COVER_FIELD);
+                }
+                replacedCover = plan.getCoverMediaId();
+                plan.changeCover(cover, now);
+            }
+        }
 
         try {
             plans.flush();
@@ -149,6 +174,9 @@ public class PlanService {
                         "The currency can't change once expenses or settlements exist in this plan.");
             }
             throw ex;
+        }
+        if (replacedCover != null) {
+            media.release(List.of(replacedCover));   // after the flush: nothing references it any more
         }
         return views.detail(userId, planId, PlanRole.OWNER);
     }

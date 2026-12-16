@@ -3,6 +3,7 @@ package com.planplaytogether.plan.api.dto;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * {@code POST /plans} body. {@code @Size} values are only ceilings against huge bodies; the real rules (trimming,
@@ -14,5 +15,6 @@ public record CreatePlanRequest(
         @Size(max = 1000) String destination,
         @NotNull LocalDate startDate,
         @NotNull LocalDate endDate,
-        @NotNull @Size(max = 10) String currency) {
+        @NotNull @Size(max = 10) String currency,
+        UUID coverMediaId) {
 }

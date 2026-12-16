@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The contract's {@code PlanSummary} (§6), returned as-is by the API. {@code coverUrl} stays absent until the media
- * module exists.
+ * The contract's {@code PlanSummary} (§6), returned as-is by the API. {@code coverUrl} is absent while the plan has
+ * no cover; it is a short-lived pre-signed URL.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record PlanSummaryView(

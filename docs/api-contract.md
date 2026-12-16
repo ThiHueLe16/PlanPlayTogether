@@ -142,11 +142,11 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   size/type differ from the request → `422 MEDIA_NOT_READY` (upload again). The completed bytes are then fixed: PUTting
   to the upload URL again changes nothing. Completing a READY upload again answers the same.
 - **Attaching** (sending a `mediaId` in another request): it must be your own upload of the matching `kind`
-  (`avatarMediaId` → `AVATAR`, event photo → `EVENT_PHOTO`, `receiptMediaId` → `RECEIPT`, `proofMediaId` → `PROOF`,
+  (`avatarMediaId` → `AVATAR`, `coverMediaId` → `PLAN_COVER`, event photo → `EVENT_PHOTO`, `receiptMediaId` → `RECEIPT`, `proofMediaId` → `PROOF`,
   chat → `CHAT_IMAGE`) and not attached anywhere yet — else `404 MEDIA_NOT_FOUND`; not completed → `422 MEDIA_NOT_READY`.
   Both carry `details.field` (the request field). An upload is used **once**: upload again to reuse an image.
 - **Lifetime:** uploads not completed within 24 h, or completed but never attached within 24 h, are deleted. Replacing or
-  removing an avatar, photo or receipt deletes its file; purging a plan deletes all of its files.
+  removing an avatar, plan cover, photo or receipt deletes its file; purging a plan deletes all of its files.
 
 ## 6. Plans, members, invites
 
@@ -164,7 +164,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | Method & path | Who | Request | Response |
 |---|---|---|---|
 | `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
-| `POST /plans` | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency"}` | `201 PlanDetail` (creator = OWNER) |
+| `POST /plans` | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
 | `GET /plans/{planId}` | member | – | `PlanDetail` |
 | `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
 | `GET /plans/{planId}/deletion-preview` | OWNER | – | `{"eventCount", "photoCount", "expenseCount", "messageCount", "openBalances": [{"from": UserSummary, "to": UserSummary, "amount": Money}]}` |
@@ -187,7 +187,11 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
   allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
 - **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
-  `unreadCount`: chat messages newer than my read marker (§9) and my (latest) join, not sent by me and not SYSTEM messages about my own membership; capped at 100 (show "99+"); `coverUrl` is omitted until plan covers can be set (not yet in the API).
+  `unreadCount`: chat messages newer than my read marker (§9) and my (latest) join, not sent by me and not SYSTEM messages about my own membership; capped at 100 (show "99+").
+- **Cover.** `coverMediaId` is a `PLAN_COVER` upload (§5) of the caller: on create, or in `PATCH` by the OWNER (an id
+  replaces the cover, `null` removes it, absent keeps it; sending the current cover changes nothing). A replaced or
+  removed cover's file is deleted. Errors: `404 MEDIA_NOT_FOUND` / `422 MEDIA_NOT_READY` with `details.field` =
+  `coverMediaId`. `coverUrl` (absent while there is no cover) is a pre-signed URL valid 15 min, like every media URL.
 - **Not found vs not a member.** An unknown **or deleted** plan → `404 PLAN_NOT_FOUND`; an existing plan where the caller
   is not ACTIVE (never joined, LEFT, REMOVED) → `403 NOT_PLAN_MEMBER`; a member calling an OWNER-only endpoint →
   `403 FORBIDDEN`.

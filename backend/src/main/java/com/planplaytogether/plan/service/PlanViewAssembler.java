@@ -3,6 +3,8 @@ package com.planplaytogether.plan.service;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.money.Money;
+import com.planplaytogether.media.MediaLibrary;
+import com.planplaytogether.media.MediaUrls;
 import com.planplaytogether.plan.PlanBalances;
 import com.planplaytogether.plan.PlanRole;
 import com.planplaytogether.plan.PlanUnreadCounts;
@@ -21,6 +23,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -28,8 +31,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds {@code PlanSummary}/{@code PlanDetail} for any number of plans with a fixed number of queries (no N+1):
- * one for member previews + counts, one for the user summaries, one each for balances and unread counts (via the
- * expense/chat extension points; zero while those modules are absent).
+ * one for member previews + counts, one for the user summaries, one for the cover URLs, one each for balances and
+ * unread counts (via the expense/chat extension points; zero while those modules are absent).
  */
 @Component
 public class PlanViewAssembler {
@@ -39,12 +42,14 @@ public class PlanViewAssembler {
     private final UserAccounts users;
     private final ObjectProvider<PlanBalances> balances;
     private final ObjectProvider<PlanUnreadCounts> unreadCounts;
+    private final MediaLibrary media;
 
     public PlanViewAssembler(PlanRepository plans, PlanMemberRepository members, UserAccounts users,
-            ObjectProvider<PlanBalances> balances, ObjectProvider<PlanUnreadCounts> unreadCounts) {
+            ObjectProvider<PlanBalances> balances, ObjectProvider<PlanUnreadCounts> unreadCounts, MediaLibrary media) {
         this.plans = plans;
         this.members = members;
         this.users = users;
+        this.media = media;
         this.balances = balances;
         this.unreadCounts = unreadCounts;
     }
@@ -62,11 +67,13 @@ public class PlanViewAssembler {
         cards.stream().filter(card -> card.joinedAt() != null)   // a card built for a just-created plan has none
                 .forEach(card -> joinedAt.put(card.id(), card.joinedAt()));
         Map<UUID, Integer> unread = unreadSource == null ? Map.of() : unreadSource.unreadByPlan(userId, joinedAt);
+        List<UUID> coverIds = cards.stream().map(PlanCardRow::coverMediaId).filter(Objects::nonNull).toList();
+        Map<UUID, MediaUrls> covers = coverIds.isEmpty() ? Map.of() : media.urlsOf(coverIds);
 
         List<PlanSummaryView> views = new ArrayList<>(cards.size());
         for (PlanCardRow card : cards) {
             views.add(new PlanSummaryView(card.id(), card.title(), card.destination(), card.startDate(),
-                    card.endDate(), card.currency(), null, previews.avatars(card.id()),
+                    card.endDate(), card.currency(), coverUrl(covers, card.coverMediaId()), previews.avatars(card.id()),
                     previews.memberCount(card.id()), unread.getOrDefault(card.id(), 0),
                     Money.of(nets.getOrDefault(card.id(), 0L), card.currency())));
         }
@@ -78,7 +85,7 @@ public class PlanViewAssembler {
         PlanDetailRow plan = plans.findDetail(planId)
                 .orElseThrow(() -> new DomainException(ErrorCode.PLAN_NOT_FOUND, "This plan does not exist."));
         PlanCardRow card = new PlanCardRow(plan.id(), plan.title(), plan.destination(), plan.startDate(),
-                plan.endDate(), plan.currency(), null);
+                plan.endDate(), plan.currency(), plan.coverMediaId(), null);
         PlanSummaryView summary = summaries(userId, List.of(card)).getFirst();
         UserSummary createdBy = users.summariesOf(List.of(plan.createdBy())).get(plan.createdBy());
         return new PlanDetailView(summary, plan.description(), days(plan.startDate(), plan.endDate()), myRole,
@@ -101,6 +108,11 @@ public class PlanViewAssembler {
             counts.put(row.getPlanId(), row.getMemberCount());
         }
         return new Previews(avatars, counts);
+    }
+
+    private static String coverUrl(Map<UUID, MediaUrls> covers, UUID coverMediaId) {
+        MediaUrls urls = coverMediaId == null ? null : covers.get(coverMediaId);
+        return urls == null ? null : urls.url();
     }
 
     private static List<LocalDate> days(LocalDate start, LocalDate end) {

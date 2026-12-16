@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 /**
@@ -29,13 +30,22 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
             where p.id = :planId""")
     Optional<PlanAccessRow> findAccess(UUID planId, UUID userId);
 
+    /**
+     * Sets the cover of a plan created in this transaction, without bumping {@code version}: a new plan starts at
+     * version 0 whether or not it has a cover. Edits go through the entity ({@code Plan.changeCover}).
+     */
+    @Modifying
+    @Query(value = "UPDATE plans SET cover_media_id = :coverMediaId WHERE id = :planId", nativeQuery = true)
+    void setInitialCover(UUID planId, UUID coverMediaId);
+
     /** {@code FOR SHARE}: content writes in other modules wait for plan edits, membership changes and deletion. */
     @Query(value = "SELECT id FROM plans WHERE id = :id FOR SHARE", nativeQuery = true)
     Optional<UUID> lockShared(UUID id);
 
     @Query("""
             select new com.planplaytogether.plan.repository.PlanDetailRow(
-                p.id, p.title, p.description, p.destination, p.startDate, p.endDate, p.currency, p.createdBy, p.version)
+                p.id, p.title, p.description, p.destination, p.startDate, p.endDate, p.currency, p.coverMediaId,
+                p.createdBy, p.version)
             from Plan p where p.id = :planId and p.deletedAt is null""")
     Optional<PlanDetailRow> findDetail(UUID planId);
 
@@ -49,7 +59,7 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
 
     @Query("""
             select new com.planplaytogether.plan.repository.PlanCardRow(
-                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, m.joinedAt)
+                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, p.coverMediaId, m.joinedAt)
             from PlanMember m join Plan p on p.id = m.key.planId
             where m.key.userId = :userId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE
               and p.deletedAt is null
@@ -58,7 +68,7 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
 
     @Query("""
             select new com.planplaytogether.plan.repository.PlanCardRow(
-                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, m.joinedAt)
+                p.id, p.title, p.destination, p.startDate, p.endDate, p.currency, p.coverMediaId, m.joinedAt)
             from PlanMember m join Plan p on p.id = m.key.planId
             where m.key.userId = :userId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE
               and p.deletedAt is null

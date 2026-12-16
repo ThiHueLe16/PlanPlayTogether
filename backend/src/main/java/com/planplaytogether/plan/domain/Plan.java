@@ -120,6 +120,12 @@ public class Plan {
         this.updatedAt = now;
     }
 
+    /** {@code null} removes the cover. The caller attaches the new media and releases the old one. */
+    public void changeCover(UUID coverMediaId, Instant now) {
+        this.coverMediaId = coverMediaId;
+        this.updatedAt = now;
+    }
+
     /** Times in microseconds, like {@code timestamptz}, so what the API answers equals what is read back later. */
     public void softDelete(UUID deletedBy, Instant now, Duration restoreWindow) {
         Instant at = now.truncatedTo(ChronoUnit.MICROS);
@@ -175,6 +181,10 @@ public class Plan {
 
     public Instant getDeletedAt() {
         return deletedAt;
+    }
+
+    public UUID getCoverMediaId() {
+        return coverMediaId;
     }
 
     public UUID getDeletedBy() {

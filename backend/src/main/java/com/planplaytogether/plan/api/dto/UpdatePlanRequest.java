@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * {@code PATCH /plans/{planId}} body with PATCH semantics: setters run only for properties present in the JSON, so
@@ -19,6 +20,7 @@ public final class UpdatePlanRequest {
     private Optional<LocalDate> startDate;
     private Optional<LocalDate> endDate;
     private Optional<@Size(max = 10) String> currency;
+    private Optional<UUID> coverMediaId;
 
     @NotNull
     private Long version;
@@ -53,6 +55,11 @@ public final class UpdatePlanRequest {
         currency = Optional.ofNullable(value);
     }
 
+    @JsonSetter("coverMediaId")
+    void setCoverMediaId(UUID value) {
+        coverMediaId = Optional.ofNullable(value);
+    }
+
     @JsonSetter("version")
     void setVersion(Long value) {
         version = value;
@@ -80,6 +87,10 @@ public final class UpdatePlanRequest {
 
     public Optional<String> currency() {
         return currency;
+    }
+
+    public Optional<UUID> coverMediaId() {
+        return coverMediaId;
     }
 
     public Long version() {

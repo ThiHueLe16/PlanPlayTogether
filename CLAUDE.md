@@ -45,7 +45,7 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
 - **Done:**
   - auth (OTP/magic link, rotating refresh tokens, error envelope)
   - users (`PATCH /users/me`, handle availability, avatars)
-  - plans, members, invites
+  - plans, members, invites, plan covers (`coverMediaId` / `coverUrl`)
   - plan deletion, restore and `PlanPurgeJob`
   - itinerary (events, attendees, event photos)
   - expenses and balances
@@ -61,7 +61,7 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - The remaining endpoints: plan covers; chat follow-ups (activity for expense edits/deletes and event create/edit).
+  - The remaining endpoint work: chat follow-ups (activity for expense edits/deletes and event create/edit).
   - Then polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations

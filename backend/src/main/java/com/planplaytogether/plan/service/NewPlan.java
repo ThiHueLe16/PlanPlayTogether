@@ -1,6 +1,7 @@
 package com.planplaytogether.plan.service;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /** Input of {@code POST /plans}; rules are applied in {@link PlanService}. */
 public record NewPlan(
@@ -9,5 +10,6 @@ public record NewPlan(
         String destination,
         LocalDate startDate,
         LocalDate endDate,
-        String currency) {
+        String currency,
+        UUID coverMediaId) {
 }

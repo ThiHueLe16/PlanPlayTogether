@@ -112,6 +112,9 @@ class MediaControllerIT extends ApiTestSupport {
         TestUser owner = newUser();
         UUID planId = createPlan(owner);
         patchAs(owner, "/api/v1/users/me", avatar(upload(owner, "AVATAR"))).andExpect(status().isOk());
+        patchAs(owner, "/api/v1/plans/" + planId,
+                "{\"coverMediaId\":\"" + upload(owner, "PLAN_COVER") + "\",\"version\":0}")
+                .andExpect(status().isOk());
         String event = postAs(owner, "/api/v1/plans/" + planId + "/events", "{\"title\":\"Boat\"}")
                 .andReturn().getResponse().getContentAsString();
         postAs(owner, "/api/v1/events/" + JsonPath.read(event, "$.id") + "/photos",
