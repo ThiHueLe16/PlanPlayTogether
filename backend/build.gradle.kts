@@ -47,7 +47,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-mail")
     implementation("software.amazon.awssdk:s3")
-    runtimeOnly("org.postgresql:postgresql")
+    // implementation (not runtimeOnly): constraint-violation mapping reads PSQLException's structured error fields.
+    implementation("org.postgresql:postgresql")
 
     // Auth tokens
     implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")

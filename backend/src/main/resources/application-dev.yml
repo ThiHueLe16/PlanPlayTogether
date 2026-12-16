@@ -10,12 +10,22 @@ spring:
       host: ${REDIS_HOST:localhost}
   mail:
     host: ${MAIL_HOST:localhost}
-    port: ${MAIL_PORT:1025}       # mailpit
+    port: ${MAIL_PORT:1025}       # mailpit: no auth, no TLS
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
 
 ppt:
   public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}
   jwt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-bytes-long}
+  otp:
+    magic-link-base-url: ${MAGIC_LINK_BASE_URL:ppt://auth/verify}   # Debug iOS builds register ppt://
+  sms:
+    provider: ${SMS_PROVIDER:mail-capture}   # SMS shows up in mailpit; SMS_PROVIDER=twilio (+ TWILIO_*) sends for real
   s3:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}     # Garage (docker-compose.yml)
     region: ${S3_REGION:garage}                        # must match s3_region in infra/garage/garage.toml
@@ -23,3 +33,16 @@ ppt:
     access-key: ${S3_ACCESS_KEY:GK84646ad8f3dc3ea55b0e1b9f}
     secret-key: ${S3_SECRET_KEY:e35c20a871f2fa2ed9834452da50278afccfa47816c1b0ab578c20e29d3921fa}
     path-style-access: true
+
+# API docs only in dev/test (off in the base config): http://localhost:8080/swagger-ui
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,modulith   # /actuator/modulith (module structure) only in dev

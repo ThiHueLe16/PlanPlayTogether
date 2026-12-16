@@ -18,4 +18,15 @@ public final class DomainAssertions {
                 .satisfies(e -> org.assertj.core.api.Assertions.assertThat(((DomainException) e).code())
                         .isEqualTo(expected));
     }
+
+    /** Asserts a {@code 400 VALIDATION_FAILED} with exactly one field error, on {@code field}. */
+    public static void assertFieldError(ThrowingCallable call, String field) {
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(DomainException.class, ex -> {
+                    org.assertj.core.api.Assertions.assertThat(ex.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+                    @SuppressWarnings("unchecked")
+                    java.util.List<FieldErrorDetail> errors = (java.util.List<FieldErrorDetail>) ex.details().get("fieldErrors");
+                    org.assertj.core.api.Assertions.assertThat(errors).extracting(FieldErrorDetail::field).containsExactly(field);
+                });
+    }
 }

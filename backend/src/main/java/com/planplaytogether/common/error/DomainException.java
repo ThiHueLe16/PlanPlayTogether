@@ -2,6 +2,7 @@ package com.planplaytogether.common.error;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -11,6 +12,9 @@ import java.util.Objects;
  * secrets (OTPs, tokens, proof URLs).
  */
 public class DomainException extends RuntimeException {
+
+    /** A detail (seconds) that the API layer also sends as the {@code Retry-After} header. */
+    public static final String RETRY_AFTER_SECONDS = "retryAfterSeconds";
 
     private final ErrorCode code;
     private final Map<String, Object> details;
@@ -29,6 +33,12 @@ public class DomainException extends RuntimeException {
             }
         });
         this.details = Collections.unmodifiableMap(nonNull);
+    }
+
+    /** {@code 400 VALIDATION_FAILED} for one field, shaped like Bean Validation errors ({@code details.fieldErrors}). */
+    public static DomainException invalidField(String field, String message) {
+        return new DomainException(ErrorCode.VALIDATION_FAILED, "Some fields are invalid.",
+                Map.of("fieldErrors", List.of(new FieldErrorDetail(field, message))));
     }
 
     public ErrorCode code() {

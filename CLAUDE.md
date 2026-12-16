@@ -12,7 +12,7 @@ proof-of-payment settlements.
 
 ## Commands
 - Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, Garage S3 API: http://localhost:3900, Garage admin UI: http://localhost:3903)
-- Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*` (Swagger: http://localhost:8080/swagger-ui)
+- Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*`; SMS sign-in needs `SMS_PROVIDER=twilio` + `TWILIO_*` (Swagger: http://localhost:8080/swagger-ui)
 - Backend unit tests: `./gradlew test` · integration (Docker needed): `./gradlew integrationTest` · all: `./gradlew check`
 - Single test: `./gradlew test --tests "*SplitCalculatorTest"`
 - iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 16' -quiet`
@@ -29,7 +29,7 @@ proof-of-payment settlements.
 5. **Splits & balances.** Only selected participants get a split row (non-participants owe nothing; event attendees pre-select). Splits sum exactly to the total; remainder cents go deterministically (EQUAL: first N by userId; SHARES: largest remainder, ties by userId) — "by userId" is always `UserIdOrder.CANONICAL` (lower-case UUID string order), never `UUID.compareTo`. Balances are **strict pairwise** (no rerouting via third parties); only CONFIRMED settlements reduce a pair.
 6. **Settlements.** `PENDING_CONFIRMATION → CONFIRMED | REJECTED | CANCELLED`. Debtor creates/cancels (proof screenshot required), creditor confirms/rejects. Amount ≤ open pairwise balance.
 7. **Resilience.** Schema changes only via a **new** Flyway migration (never edit an applied one). The schema enforces plan currency, membership and one-pending-settlement-per-pair with FKs/unique indexes — map those violations to the contract's error codes, don't bypass them. `@Version` on plans, itinerary_events, expenses, settlements → 409 `VERSION_CONFLICT`. `Idempotency-Key` header on expense create and settlement create/confirm/reject. Cursor pagination on lists and chat.
-8. **Deletion & membership.** Soft delete (`deleted_at`) for plans, events, expenses; plans restorable for 30 days, then purged by `PlanPurgeJob` (which first collects the plan's S3 keys via `media_objects.plan_id`, then runs `SET CONSTRAINTS ALL DEFERRED` + `DELETE FROM plans` in one transaction — the membership/currency FKs are deferrable for exactly this). `plan_members` rows are never deleted (status ACTIVE/LEFT/REMOVED). Leaving requires a zero balance with everyone; the owner transfers ownership first. Every destructive UI action uses a confirmation dialog stating the impact; plan delete requires typing the plan name.
+8. **Deletion & membership.** Soft delete (`deleted_at`) for plans, events, expenses; plans restorable for 30 days, then purged by `PlanPurgeJob` (which first queues the plan's S3 objects for deletion via `MediaLibrary.releasePlanMedia` — `media_objects.plan_id` → `media_deletions` outbox — then runs `SET CONSTRAINTS ALL DEFERRED` + `DELETE FROM plans` in one transaction — the membership, currency and media FKs are deferrable for exactly this; purged plans leave a `plan_tombstones` row for `410 PLAN_PURGED`). `plan_members` rows are never deleted (status ACTIVE/LEFT/REMOVED). Leaving requires a zero balance with everyone; the owner transfers ownership first. Every destructive UI action uses a confirmation dialog stating the impact; plan delete requires typing the plan name.
 9. **Security.** Every plan-scoped endpoint and STOMP subscription checks membership via `PlanAccessGuard`. OTPs and tokens stored hashed. Tokens on iOS only in Keychain. Never log OTPs, tokens or proof URLs.
 10. **API layer.** Request DTOs validated with Bean Validation; responses are records; all errors use the envelope `{code, message, details, traceId}` with codes from `docs/api-contract.md`.
 11. **Database efficiency.** Read endpoints use DTO projections, not entities; no N+1 (batch fetch / single aggregate queries); keyset pagination; partial indexes `WHERE deleted_at IS NULL`; Hibernate `ddl-auto: validate`, `open-in-view: false`. Balances come from one SQL aggregate per plan, not from loading expenses.
@@ -39,6 +39,30 @@ proof-of-payment settlements.
 - `common/money/`: `Money`, `CurrencyMinorUnits`, `FxRate` (+`FxRateSource`), `FxSnapshot`, `FxConverter`; `common/error/`: `ErrorCode` (mirrors contract §11), `DomainException`.
 - `expense/domain/`: `SplitCalculator`, `PairwiseBalanceCalculator` → `PairwiseBalances` (`viewFor`, `debtOf`, `hasOpenBalance`), `SettlementStateMachine`, `SettlementCreationPolicy`, `UserIdOrder`.
 - Phase 3 services feed these from SQL aggregates and map `DomainException` to the error envelope; don't re-implement the math elsewhere.
+
+## Phase 3 progress (branch `phase-3-auth-and-api`)
+Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".
+- **Done:**
+  - auth (OTP/magic link, rotating refresh tokens, error envelope; SMS via Twilio with `ppt.sms.provider`)
+  - users (`PATCH /users/me`, handle availability, avatars)
+  - plans, members, invites, plan covers (`coverMediaId` / `coverUrl`)
+  - plan deletion, restore and `PlanPurgeJob`
+  - itinerary (events, attendees, event photos)
+  - expenses and balances
+  - `Idempotency-Key` handling (`common/idempotency`)
+  - media/S3 slice (uploads, `complete`, `MediaLibrary`, `media_deletions` outbox and `MediaCleanupJob`, receipts)
+  - settlements (create, list, confirm, reject, cancel; `SettlementChangedEvent`)
+  - fx `GET /fx/suggested-rate` (Frankfurter/ECB, Redis cache)
+  - chat REST + STOMP (`/ws`, simple broker; SYSTEM messages and activity signals from domain events of every module, incl. expense/event edits and deletes; read markers in `chat_read_states`)
+  - `GET /users/{userId}` (plan module `PeopleController`; only people sharing an active plan, else 404)
+  - hardening: `/actuator/modulith` dev-only, invite guessing limit (`InviteLookupLimiter`), `AuthCleanupJob` (OTP/refresh-token purge)
+- **Cross-module patterns in use:**
+  - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense/settlement.
+  - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference **before** changing the owning entity — `attach` flushes, so a later change would bump `version` twice; release after flushing).
+  - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
+  - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
+- **Next:**
+  - Polish: per-IP rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

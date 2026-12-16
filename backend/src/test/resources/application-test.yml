@@ -4,6 +4,18 @@ spring:
   mail:
     host: localhost
     port: 1025
+    username: ""
+    password: ""
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
+
+# Tests have no SMTP server; integration tests replace JavaMailSender with a mock to read the sent codes.
+management:
+  health:
+    mail:
+      enabled: false
 
 ppt:
   public-base-url: http://localhost:8080
@@ -15,3 +27,18 @@ ppt:
     access-key: test
     secret-key: test-secret
     path-style-access: true
+  auth:
+    cleanup-cron: "-"   # tests call AuthCleanupJob directly
+  sms:
+    provider: mail-capture   # SMS codes arrive through the mocked JavaMailSender
+  media:
+    cleanup-cron: "-"   # tests call MediaCleanupService directly
+  plans:
+    purge-cron: "-"   # tests call PlanPurgeService directly
+
+# API docs only in dev/test (off in the base config).
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
