@@ -16,7 +16,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The signed-in user's own profile (contract §4). {@code GET /users/{userId}} follows with the plan module. */
+/**
+ * The signed-in user's own profile (contract §4). {@code GET /users/{userId}} lives in the plan module
+ * ({@code PeopleController}): who may see whom depends on shared plans.
+ */
 @RestController
 @RequestMapping("/api/v1/users")
 public class UserController {

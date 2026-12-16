@@ -55,4 +55,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                 u.id, u.handle, u.displayName, u.avatarMediaId, u.bio, u.paymentNote, u.email, u.phoneE164)
             from User u where u.id = :id""")
     Optional<UserProfileRow> findProfileRow(UUID id);
+
+    @Query("""
+            select new com.planplaytogether.user.repository.PublicProfileRow(
+                u.id, u.handle, u.displayName, u.avatarMediaId, u.paymentNote)
+            from User u where u.id = :id""")
+    Optional<PublicProfileRow> findPublicProfileRow(UUID id);
 }

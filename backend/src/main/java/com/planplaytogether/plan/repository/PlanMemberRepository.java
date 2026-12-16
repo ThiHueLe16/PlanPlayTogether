@@ -50,4 +50,16 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
             select count(m) from PlanMember m
             where m.key.planId = :planId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
     long countActive(UUID planId);
+
+    /**
+     * Both are ACTIVE members of at least one plan that is not deleted; stops at the first match
+     * ({@code plan_members_user_active_idx} for the viewer, then primary-key lookups).
+     */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM plan_members a
+                JOIN plan_members b ON b.plan_id = a.plan_id AND b.user_id = :otherId AND b.status = 'ACTIVE'
+                JOIN plans p ON p.id = a.plan_id AND p.deleted_at IS NULL
+                WHERE a.user_id = :viewerId AND a.status = 'ACTIVE')""", nativeQuery = true)
+    boolean shareActivePlan(UUID viewerId, UUID otherId);
 }

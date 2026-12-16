@@ -54,13 +54,14 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - settlements (create, list, confirm, reject, cancel; `SettlementChangedEvent`)
   - fx `GET /fx/suggested-rate` (Frankfurter/ECB, Redis cache)
   - chat REST + STOMP (`/ws`, simple broker; SYSTEM messages and activity signals from domain events; read markers in `chat_read_states`)
+  - `GET /users/{userId}` (plan module `PeopleController`; only people sharing an active plan, else 404)
 - **Cross-module patterns in use:**
   - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense/settlement.
   - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference; release after flushing).
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - The remaining endpoints: `GET /users/{userId}`, plan covers; chat follow-ups (activity for expense edits/deletes and event create/edit).
+  - The remaining endpoints: plan covers; chat follow-ups (activity for expense edits/deletes and event create/edit).
   - Then polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations

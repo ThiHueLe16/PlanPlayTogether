@@ -103,7 +103,7 @@ Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier pe
 | `GET /users/me` | – | `UserProfile` |
 | `PATCH /users/me` | `{"handle"?, "displayName"?, "bio"?, "paymentNote"?, "avatarMediaId"?}` | `UserProfile` |
 | `GET /users/handle-availability?handle=anna_s` | – | `{"handle", "available": true}` |
-| `GET /users/{userId}` | – | `UserSummary` + `paymentNote` (only for people sharing a plan with you) |
+| `GET /users/{userId}` | – | `UserSummary` + `paymentNote` (only for people sharing a plan with you; see below) |
 
 Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–60 chars.
 
@@ -119,6 +119,11 @@ Handle: 3–30 chars, `[a-z0-9_.]`, case-insensitive unique. `displayName` 1–6
 - **`GET /users/handle-availability`**: answers the **normalized** handle (`?handle=Anna_S` → `"handle": "anna_s"`).
   Your own current handle counts as available. Missing or invalid `handle` → `400 VALIDATION_FAILED` (field `handle`).
   Availability is advisory: the PATCH can still answer `409 HANDLE_TAKEN` if someone claims the handle first.
+- **`GET /users/{userId}`**: `{"id", "handle", "displayName", "avatarUrl"?, "isFormerMember": false, "paymentNote"?}` —
+  for yourself, or for someone who is an ACTIVE member of at least one non-deleted plan together with you (e.g. to
+  read their payment note before settling up). Everyone else — strangers, people you only shared a plan with before
+  one of you left, plans that were deleted, unknown ids — gets the same `404 USER_NOT_FOUND`, so the endpoint does not
+  reveal whether an account exists. Never contains email, phone or bio. A malformed id → `400 VALIDATION_FAILED`.
 
 ## 5. Media
 

@@ -7,6 +7,7 @@ import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.id.UuidV7;
 import com.planplaytogether.user.ProvisionedUser;
+import com.planplaytogether.user.PublicProfile;
 import com.planplaytogether.user.UserAccounts;
 import com.planplaytogether.user.UserProfile;
 import com.planplaytogether.user.repository.UserProfileRow;
@@ -17,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -62,6 +64,17 @@ public class UserAccountService implements UserAccounts {
         return users.findProfileRow(userId)
                 .map(this::toProfile)
                 .orElseThrow(() -> new DomainException(ErrorCode.USER_NOT_FOUND, "This user does not exist."));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PublicProfile> publicProfileOf(UUID userId) {
+        return users.findPublicProfileRow(userId).map(row -> {
+            String avatarUrl = row.avatarMediaId() == null ? null
+                    : avatarUrl(media.urlsOf(List.of(row.avatarMediaId())), row.avatarMediaId());
+            return new PublicProfile(new UserSummary(row.id(), row.handle(), row.displayName(), avatarUrl, false),
+                    row.paymentNote());
+        });
     }
 
     @Override
