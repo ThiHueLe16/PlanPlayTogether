@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -137,6 +138,11 @@ public abstract class ApiTestSupport {
             request.contentType(MediaType.APPLICATION_JSON).content(json);
         }
         return mvc.perform(request);
+    }
+
+    protected ResultActions putAs(TestUser user, String url, String json) throws Exception {
+        return mvc.perform(put(url).header("Authorization", "Bearer " + user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     protected ResultActions patchAs(TestUser user, String url, String json) throws Exception {

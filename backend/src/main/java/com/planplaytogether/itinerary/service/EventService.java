@@ -103,6 +103,10 @@ public class EventService {
                     Map.of("currentVersion", event.getVersion()));
         }
 
+        // Validated before anything is written: a refused attendee list must not cost an UPDATE.
+        Set<UUID> going = changes.attendeeIds() == null ? null
+                : changes.attendeeIds().map(ids -> activeMembersOnly(planId, ids)).orElse(null);
+
         EventSchedule current = event.schedule();
         EventSchedule schedule = EventFieldRules.schedule(new EventSchedule(
                 merge(changes.dayDate(), current.dayDate()),
@@ -123,8 +127,7 @@ public class EventService {
             events.flush();   // bumps version now, so the answer carries it
         }
         if (changes.attendeeIds() != null) {
-            setGoing(event, changes.attendeeIds().map(ids -> activeMembersOnly(planId, ids)).orElse(null));
-            changed = true;
+            changed |= setGoing(event, going);
         }
         if (changed) {
             changed(planId, event, userId);
@@ -138,8 +141,9 @@ public class EventService {
         UUID planId = events.findPlanId(eventId).orElseThrow(EventService::notFound);
         PlanAccess plan = access.lockForContentChange(planId, userId);
         ItineraryEvent event = events.findActiveForUpdate(eventId).orElseThrow(EventService::notFound);
-        setGoing(event, everyone ? null : activeMembersOnly(planId, userIds));
-        changed(planId, event, userId);
+        if (setGoing(event, everyone ? null : activeMembersOnly(planId, userIds))) {
+            changed(planId, event, userId);
+        }
         return views.detail(planId, plan.currency(), eventId);
     }
 
@@ -149,8 +153,7 @@ public class EventService {
         UUID planId = events.findPlanId(eventId).orElseThrow(EventService::notFound);
         access.lockForContentChange(planId, userId);
         ItineraryEvent event = events.findActiveForUpdate(eventId).orElseThrow(EventService::notFound);
-        if (!event.isEveryoneAttends()) {
-            attendees.add(eventId, userId);
+        if (!event.isEveryoneAttends() && attendees.add(eventId, userId)) {
             changed(planId, event, userId);
         }
     }
@@ -165,10 +168,10 @@ public class EventService {
             Set<UUID> others = new LinkedHashSet<>(memberships.activeMemberIds(planId));
             others.remove(userId);
             setGoing(event, others);
-        } else {
-            attendees.remove(eventId, userId);
+            changed(planId, event, userId);
+        } else if (attendees.remove(eventId, userId)) {
+            changed(planId, event, userId);
         }
-        changed(planId, event, userId);
     }
 
     /**
@@ -190,7 +193,8 @@ public class EventService {
         List<UUID> photoMediaIds = photos.deleteForEvent(eventId);
         media.release(photoMediaIds);
         event.softDelete(clock.instant());
-        publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId));
+        publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId, event.content().title(),
+                expenses.moved(), expenses.deleted()));
         return new EventDeletionView(expenses.moved(), expenses.deleted(), photoMediaIds.size());
     }
 
@@ -198,10 +202,21 @@ public class EventService {
         publisher.publishEvent(new ItineraryEventChanged(planId, event.getId(), actorId));
     }
 
-    /** {@code going == null}: everyone; else exactly these people. Never bumps {@code version} (see the entity). */
-    private void setGoing(ItineraryEvent event, Set<UUID> going) {
+    /**
+     * {@code going == null}: everyone; else exactly these people. Never bumps {@code version} (see the entity).
+     *
+     * @return whether anything changed (sending the current list writes nothing)
+     */
+    private boolean setGoing(ItineraryEvent event, Set<UUID> going) {
+        boolean same = going == null ? event.isEveryoneAttends()
+                : !event.isEveryoneAttends() && going.equals(Set.copyOf(attendees.findByEvents(List.of(event.getId()))
+                        .getOrDefault(event.getId(), List.of())));
+        if (same) {
+            return false;
+        }
         event.setEveryoneAttends(going == null, clock.instant());
         attendees.replace(event.getId(), going == null ? Set.of() : going);
+        return true;
     }
 
     /** {@code 422 PARTICIPANT_NOT_MEMBER} with {@code details.userIds} for anyone not ACTIVE in the plan. */

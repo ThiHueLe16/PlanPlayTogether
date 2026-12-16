@@ -452,10 +452,6 @@ class ExpenseControllerIT extends ExpenseApiTestSupport {
         return UUID.fromString(JsonPath.read(body, "$.id"));
     }
 
-    private static String withEvent(String json, UUID eventId) {
-        return json.replaceFirst("\\{", "{\"eventId\":\"" + eventId + "\",");
-    }
-
     private static String withVersion(String json, long version) {
         return json.replaceFirst("\\{", "{\"version\":" + version + ",");
     }

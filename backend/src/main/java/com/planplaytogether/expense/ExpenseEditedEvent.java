@@ -3,9 +3,10 @@ package com.planplaytogether.expense;
 import java.util.UUID;
 
 /**
- * Published in the transaction that changed an expense (a {@code PATCH} that changed something, or the expense moved
- * to plan level because its event was deleted). {@code balancesChanged}: amount, payer or split changed. Chat sends
- * activity signals; no SYSTEM message (edits would flood the chat).
+ * Published in the transaction of a {@code PATCH} that changed an expense (expenses moved or deleted with their event
+ * are reported by {@code ItineraryEventDeleted} instead). {@code balancesChanged}: its terms (amount, currency, rate,
+ * payer, split) changed, so balances may have moved. Chat sends activity signals; no SYSTEM message (edits would
+ * flood the chat).
  */
 public record ExpenseEditedEvent(UUID planId, UUID expenseId, UUID actorId, boolean balancesChanged) {
 }

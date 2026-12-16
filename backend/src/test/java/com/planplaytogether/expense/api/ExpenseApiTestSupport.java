@@ -45,6 +45,10 @@ public abstract class ExpenseApiTestSupport extends ApiTestSupport {
                 participants(participants));
     }
 
+    protected static String withEvent(String json, UUID eventId) {
+        return json.replaceFirst("\\{", "{\"eventId\":\"" + eventId + "\",");
+    }
+
     protected static String participants(TestUser... users) {
         return Arrays.stream(users).map(u -> "{\"userId\":\"" + u.id() + "\"}").collect(Collectors.joining(","));
     }

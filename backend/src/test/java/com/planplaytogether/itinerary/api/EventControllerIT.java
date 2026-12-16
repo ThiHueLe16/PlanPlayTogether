@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,7 +14,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
 class EventControllerIT extends ApiTestSupport {
@@ -400,11 +398,6 @@ class EventControllerIT extends ApiTestSupport {
 
     private ResultActions createEvent(TestUser user, UUID planId, String json) throws Exception {
         return postAs(user, "/api/v1/plans/" + planId + "/events", json);
-    }
-
-    private ResultActions putAs(TestUser user, String url, String json) throws Exception {
-        return mvc.perform(put(url).header("Authorization", "Bearer " + user.token())
-                .contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private static UUID eventId(ResultActions created) throws Exception {

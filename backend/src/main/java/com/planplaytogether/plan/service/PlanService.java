@@ -81,7 +81,7 @@ public class PlanService {
         if (request.coverMediaId() != null) {
             // The plan row exists now (media_objects.plan_id references it); nobody else can see it yet.
             media.attach(request.coverMediaId(), userId, MediaKind.PLAN_COVER, plan.getId(), COVER_FIELD);
-            if (plans.setInitialCover(plan.getId(), request.coverMediaId()) != 1) {
+            if (plans.setInitialCover(plan.getId(), request.coverMediaId()) != 1) {   // cannot happen: invariant check
                 throw new IllegalStateException("setInitialCover is only for a plan created in this transaction");
             }
         }

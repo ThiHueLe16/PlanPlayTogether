@@ -2,6 +2,7 @@ package com.planplaytogether.chat.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.planplaytogether.ApiTestSupport;
@@ -333,14 +334,63 @@ class ChatStompIT extends ApiTestSupport {
                 .andExpect(status().isCreated());
         assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
 
-        // Deleting the event with its expenses: the linked expense is deleted with it.
-        String linked = JsonPath.read(postExpense(a, planId,
-                expenseJson(a, "Tickets", 800, 0).replace("\"version\":0", "\"eventId\":\"" + eventId + "\"")),
-                "$.id");
-        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EXPENSE_CHANGED:" + linked, "BALANCES_CHANGED");
+
+        // Deleting the event with its expenses: one set of signals, whatever the number of expenses.
+        for (String title : List.of("Tickets", "Snacks")) {
+            postExpense(a, planId, linkedExpenseJson(a, title, eventId));
+            signals(activity, 2);
+        }
         deleteAs(a, "/api/v1/events/" + eventId + "?deleteExpenses=true").andExpect(status().isOk());
-        assertThat(signals(activity, 3)).containsExactlyInAnyOrder("EVENT_CHANGED:" + eventId,
-                "EXPENSE_CHANGED:" + linked, "BALANCES_CHANGED");
+        assertThat(signals(activity, 3)).containsExactlyInAnyOrder("EVENT_CHANGED:" + eventId, "EXPENSE_CHANGED",
+                "BALANCES_CHANGED");
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
+    void changesThatChangeNothingOrAreRefusedAreNotSignalled() throws Exception {
+        TestUser a = newUser();
+        TestUser b = newUser();
+        UUID planId = createPlan(a);
+        join(a, planId, b);
+        Connection ca = connect(a.token());
+        BlockingQueue<Map<String, Object>> activity = subscribe(ca, "/topic/plans/" + planId + "/activity");
+        awaitSubscribers("/topic/plans/" + planId + "/activity", 1);
+        String eventId = JsonPath.read(postAs(a, "/api/v1/plans/" + planId + "/events", "{\"title\":\"Boat\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        drain(activity, Duration.ofSeconds(1));   // "b joined", "Boat" added
+        String event = "/api/v1/events/" + eventId;
+        String me = event + "/attendees/me";
+
+        postAs(a, me, null).andExpect(status().isNoContent());                       // everyone is going already
+        putAs(a, event + "/attendees", "{\"everyone\":true}").andExpect(status().isOk());
+        patchAs(a, event, "{\"title\":\"Boat\",\"attendeeIds\":null,\"version\":0}").andExpect(status().isOk());
+        patchAs(a, event, "{\"title\":\"Refused\",\"attendeeIds\":[\"" + newUser().id() + "\"],\"version\":0}")
+                .andExpect(status().isUnprocessableContent());
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+        getAs(a, event).andExpect(jsonPath("$.title").value("Boat")).andExpect(jsonPath("$.version").value(0));
+
+        deleteAs(a, me).andExpect(status().isNoContent());                           // now only b is going
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+        deleteAs(a, me).andExpect(status().isNoContent());                           // not listed: nothing to do
+        putAs(a, event + "/attendees", "{\"userIds\":[\"" + b.id() + "\"]}").andExpect(status().isOk());
+        patchAs(a, event, "{\"attendeeIds\":[\"" + b.id() + "\"],\"version\":0}").andExpect(status().isOk());
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+        postAs(a, me, null).andExpect(status().isNoContent());
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+        postAs(a, me, null).andExpect(status().isNoContent());                       // listed already
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+
+        String photo = JsonPath.read(postAs(a, event + "/photos", "{\"mediaId\":\"" + upload(a, "EVENT_PHOTO") + "\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+        deleteAs(a, event + "/photos/" + photo).andExpect(status().isNoContent());
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+
+        // Moved to plan level with the deleted event: the expense list changed, balances did not.
+        postExpense(a, planId, linkedExpenseJson(a, "Fuel", eventId));
+        signals(activity, 2);
+        deleteAs(a, event + "?deleteExpenses=false").andExpect(status().isOk());
+        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EVENT_CHANGED:" + eventId, "EXPENSE_CHANGED");
         assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
     }
 
@@ -448,6 +498,10 @@ class ChatStompIT extends ApiTestSupport {
                 {"title":"%s","paidBy":"%s","original":{"amountMinor":%d,"currency":"EUR"},
                  "splitType":"EQUAL","participants":[{"userId":"%s"}],"version":%d}"""
                 .formatted(title, payer.id(), amountMinor, payer.id(), version);
+    }
+
+    private static String linkedExpenseJson(TestUser payer, String title, String eventId) {
+        return expenseJson(payer, title, 800, 0).replace("\"version\":0", "\"eventId\":\"" + eventId + "\"");
     }
 
     /** The next {@code n} activity signals as {@code TYPE:entityId} (or just {@code TYPE} without an entity). */

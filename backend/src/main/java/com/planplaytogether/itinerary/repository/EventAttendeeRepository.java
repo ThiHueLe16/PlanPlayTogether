@@ -42,12 +42,14 @@ public class EventAttendeeRepository {
         userIds.forEach(userId -> add(eventId, userId));
     }
 
-    public void add(UUID eventId, UUID userId) {
-        jdbc.update("INSERT INTO event_attendees (event_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                eventId, userId);
+    /** @return whether the user was not listed before */
+    public boolean add(UUID eventId, UUID userId) {
+        return jdbc.update("INSERT INTO event_attendees (event_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                eventId, userId) == 1;
     }
 
-    public void remove(UUID eventId, UUID userId) {
-        jdbc.update("DELETE FROM event_attendees WHERE event_id = ? AND user_id = ?", eventId, userId);
+    /** @return whether the user was listed */
+    public boolean remove(UUID eventId, UUID userId) {
+        return jdbc.update("DELETE FROM event_attendees WHERE event_id = ? AND user_id = ?", eventId, userId) == 1;
     }
 }

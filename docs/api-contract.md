@@ -439,9 +439,10 @@ Rules (REST and STOMP alike):
 - At most 60 messages per user and minute (REST + STOMP) → `429 RATE_LIMITED` with `Retry-After`.
 - `SYSTEM` messages are written by the server (English text snapshot, `ref` for tap-through, no `sender`): an expense
   was added or deleted (`EXPENSE`), a settlement was recorded/confirmed/rejected/cancelled (`SETTLEMENT`), an event was
-  added or removed (`EVENT`), someone joined/left/was removed (`MEMBER`, `ref.id` = that user). Edits of expenses and
-  events are only signalled (§10), never written to the chat. They appear shortly after the change
-  (written asynchronously).
+  added or removed (`EVENT`; one message for the event and the expenses deleted with it, e.g. "… removed “Boat” from
+  the itinerary with its 3 expenses"), someone joined/left/was removed (`MEMBER`, `ref.id` = that user). They appear
+  shortly after the change (written asynchronously). Edits of expenses and events are only signalled (§10), never
+  written to the chat.
 - `read`: the message must belong to the plan (`404 MESSAGE_NOT_FOUND`); the marker only moves forward, so calls from
   several devices in any order are fine. It drives `unreadCount` (§6).
 
@@ -466,11 +467,14 @@ SUBSCRIBE to `/topic/plans/{planId}/messages|activity` is allowed only for ACTIV
 `/user/queue/errors`. On `PLAN_DELETED`, or when the caller leaves or is removed, the server drops their subscriptions
 to that plan (and says so on `/user/queue/errors`); the connection stays open for other plans.
 Activity signals (`entityId` = the changed entity):
-- `EXPENSE_CHANGED` — an expense was added, edited, deleted, or moved to plan level because its event was deleted.
-  With `BALANCES_CHANGED` (no `entityId`) whenever balances may have moved: added, deleted, or an edit of amount,
-  currency, rate, payer or split (a title, note, receipt or event-link edit does not).
+- `EXPENSE_CHANGED` — an expense was added, edited or deleted (`entityId` = the expense). With
+  `BALANCES_CHANGED` (no `entityId`) whenever balances may have moved: added, deleted, or an edit of amount, currency,
+  rate, payer or split (a title, note, receipt or event-link edit does not). An expense change can also change an
+  event's `expenseTotal`: refetch the itinerary on `EXPENSE_CHANGED` too.
 - `SETTLEMENT_CHANGED` — any settlement transition; `BALANCES_CHANGED` too when it is confirmed.
-- `EVENT_CHANGED` — an event was added, edited (fields, who is going, photos) or removed.
+- `EVENT_CHANGED` — an event was added, edited (fields, who is going, photos) or removed. Removing an event whose
+  expenses were moved to plan level or deleted adds one `EXPENSE_CHANGED` without `entityId` (refetch the list), plus
+  `BALANCES_CHANGED` if any were deleted.
 - `MEMBER_CHANGED`, `PLAN_DELETED`, `TYPING`.
 A request that changes nothing sends no signal. Signals are sent shortly after the change (asynchronously) and may
 arrive in any order.

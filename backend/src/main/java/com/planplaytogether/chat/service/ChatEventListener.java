@@ -113,10 +113,23 @@ public class ChatEventListener {
     @ApplicationModuleListener
     void on(ItineraryEventDeleted event) {
         Map<UUID, UserSummary> people = people(event.actorId());
-        system.write(event.planId(), "event-deleted:" + event.eventId(),
-                name(people, event.actorId()) + " removed an event from the itinerary", ChatRefType.EVENT,
-                event.eventId());
-        signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(), people.get(event.actorId()));
+        String body = name(people, event.actorId()) + " removed “" + event.title() + "” from the itinerary";
+        int deleted = event.deletedExpenses();
+        if (deleted > 0 && event.movedExpenses() == 0) {
+            body += deleted == 1 ? " with its expense" : " with its " + deleted + " expenses";
+        } else if (deleted > 0) {   // the others (not the actor's to delete) moved to plan level
+            body += ", deleting " + deleted + " of its expenses";
+        }
+        system.write(event.planId(), "event-deleted:" + event.eventId(), body, ChatRefType.EVENT, event.eventId());
+        UserSummary actor = people.get(event.actorId());
+        signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(), actor);
+        // One signal for all of the event's expenses (moved to plan level or deleted), not one per expense.
+        if (event.movedExpenses() + event.deletedExpenses() > 0) {
+            signal(event.planId(), ActivityType.EXPENSE_CHANGED, null, actor);
+        }
+        if (event.deletedExpenses() > 0) {
+            signal(event.planId(), ActivityType.BALANCES_CHANGED, null, actor);
+        }
     }
 
     @ApplicationModuleListener
