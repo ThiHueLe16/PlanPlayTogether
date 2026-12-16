@@ -55,13 +55,14 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - fx `GET /fx/suggested-rate` (Frankfurter/ECB, Redis cache)
   - chat REST + STOMP (`/ws`, simple broker; SYSTEM messages and activity signals from domain events of every module, incl. expense/event edits and deletes; read markers in `chat_read_states`)
   - `GET /users/{userId}` (plan module `PeopleController`; only people sharing an active plan, else 404)
+  - hardening: `/actuator/modulith` dev-only, invite guessing limit (`InviteLookupLimiter`), `AuthCleanupJob` (OTP/refresh-token purge)
 - **Cross-module patterns in use:**
   - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense/settlement.
   - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference **before** changing the owning entity — `attach` flushes, so a later change would bump `version` twice; release after flushing).
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - Polish: per-IP and invite rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+  - Polish: per-IP rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

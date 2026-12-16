@@ -98,7 +98,8 @@ class PlanPurgeServiceTest {
     private PlanPurgeService service(int batchSize) {
         when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         return new PlanPurgeService(repository, media, events, transactions,
-                new PlanProperties(Duration.ofDays(30), "https://ppt.app/i", batchSize, Duration.ofDays(90)),
+                new PlanProperties(Duration.ofDays(30), "https://ppt.app/i", batchSize, Duration.ofDays(90),
+                        20, Duration.ofHours(1)),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

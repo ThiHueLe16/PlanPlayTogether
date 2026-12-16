@@ -27,6 +27,8 @@ ppt:
     access-key: test
     secret-key: test-secret
     path-style-access: true
+  auth:
+    cleanup-cron: "-"   # tests call AuthCleanupJob directly
   sms:
     provider: mail-capture   # SMS codes arrive through the mocked JavaMailSender
   media:

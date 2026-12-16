@@ -46,6 +46,12 @@ public interface OtpChallengeRepository extends JpaRepository<OtpChallenge, UUID
               and c.id <> :newest and c.createdAt <= :issuedAt""")
     int closeEarlierChallenges(OtpChannel channel, String identifier, UUID newest, Instant issuedAt, Instant now);
 
+    /** Deletes challenges that expired before {@code cutoff} (used or not: none of them can be verified any more). */
+    @Transactional
+    @Modifying
+    @Query("delete from OtpChallenge c where c.expiresAt < :cutoff")
+    int deleteExpiredBefore(Instant cutoff);
+
     /** Closes one challenge (its code could not be sent, so it must never work). */
     @Transactional
     @Modifying

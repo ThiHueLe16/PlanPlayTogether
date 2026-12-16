@@ -109,6 +109,42 @@ class InviteControllerIT extends ApiTestSupport {
     }
 
     @Test
+    void guessingUnknownCodesIsRateLimitedPerUser() throws Exception {
+        TestUser owner = newUser();
+        UUID planId = createPlan(owner, "Alps");
+        CreatedInvite invite = createInvite(owner, planId, null);
+        CreatedInvite revoked = createInvite(owner, planId, null);
+        deleteAs(owner, "/api/v1/plans/" + planId + "/invites/" + revoked.id()).andExpect(status().isNoContent());
+        CreatedInvite expired = createInvite(owner, planId, null);
+        jdbc.update("UPDATE plan_invites SET expires_at = now() - interval '1 hour' WHERE id = ?", expired.id());
+        UUID deletedPlan = createPlan(owner, "Gone");
+        CreatedInvite ofDeletedPlan = createInvite(owner, deletedPlan, null);
+        deletePlan(owner, deletedPlan, "Gone").andExpect(status().isOk());
+        TestUser guesser = newUser();
+
+        for (int i = 0; i < 25; i++) {   // real invites never count, also revoked, expired or of a deleted plan
+            getAs(guesser, "/api/v1/invites/" + invite.joinCode()).andExpect(status().isOk());
+            expectError(getAs(guesser, "/api/v1/invites/" + revoked.joinCode()), 410, "INVITE_REVOKED");
+            expectError(getAs(guesser, "/api/v1/invites/" + expired.token()), 410, "INVITE_EXPIRED");
+            expectError(getAs(guesser, "/api/v1/invites/" + ofDeletedPlan.joinCode()), 404, "INVITE_NOT_FOUND");
+        }
+        expectError(postAs(guesser, "/api/v1/invites/ZZZZZZZZ/accept", null), 404, "INVITE_NOT_FOUND");  // counts
+        for (int i = 1; i < 20; i++) {
+            String guess = i % 2 == 0 ? "ZZZZZZZ" + "ABCDEFGHJK".charAt(i / 2) : "no-such-token-" + i;   // code / token
+            expectError(getAs(guesser, "/api/v1/invites/" + guess), 404, "INVITE_NOT_FOUND");
+        }
+        getAs(guesser, "/api/v1/invites/" + invite.joinCode())          // now even a real code is refused
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+                .andExpect(result -> assertThat(Integer.parseInt(result.getResponse().getHeader("Retry-After")))
+                        .isBetween(1, 3600));
+        expectError(postAs(guesser, "/api/v1/invites/" + invite.token() + "/accept", null), 429, "RATE_LIMITED");
+
+        postAs(newUser(), "/api/v1/invites/" + invite.joinCode() + "/accept", null)   // others are not affected
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void previewByTokenAndByJoinCode() throws Exception {
         TestUser owner = newUser();
         UUID planId = createPlan(owner, "Alps");

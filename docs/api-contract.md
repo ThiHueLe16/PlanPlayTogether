@@ -90,6 +90,8 @@ Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier pe
   `429 OTP_TOO_MANY_ATTEMPTS` with `Retry-After` until the window ends; the magic link keeps working.
 - **`magic-link/verify` errors:** unknown token → `400 OTP_INVALID`; expired or already used → `410 OTP_EXPIRED`. Code and
   magic link belong to one challenge: whichever is used first wins.
+- **Retention.** Challenges are deleted 1 day after they expire; after that their code or link answers
+  `400 OTP_INVALID` instead of `410 OTP_EXPIRED` (the client asks for a new code either way).
 - **Sessions.** `expiresIn` is the access-token lifetime in seconds (900). Refresh tokens are opaque, valid 30 days, and
   single-use: each `refresh` returns a new one. One sign-in = one session; sessions on different devices are independent.
   `refresh` with an unknown, expired or revoked token → `401 UNAUTHENTICATED` (sign in again). Presenting an **already
@@ -215,6 +217,9 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   revoked → `410 INVITE_REVOKED`; expired or used up (`useCount` = `maxUses`) → `410 INVITE_EXPIRED`. For a caller who
   is already an ACTIVE member, preview (`alreadyMember: true`) and accept succeed without these checks and accept takes
   no use. Concurrent accepts never exceed `maxUses`. `inviter.isFormerMember` is `true` when the inviter has since left.
+- **Guessing limit.** Each user may look up at most 20 unknown tokens/codes per hour (preview and accept together;
+  real invites — also expired or revoked ones — do not count). After that, preview and accept answer
+  `429 RATE_LIMITED` with `Retry-After` until the hour ends, even for a valid invite.
 - **Deletion preview.** Counts are what the plan currently holds (soft-deleted items excluded): events, event photos,
   expenses, chat messages. `openBalances` lists every open pairwise balance once, debtor → creditor, `amount` > 0 in the
   plan currency; people who left are marked `isFormerMember`. Open balances are shown, they do **not** block deletion.

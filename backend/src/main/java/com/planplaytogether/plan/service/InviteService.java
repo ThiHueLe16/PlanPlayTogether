@@ -52,11 +52,14 @@ public class InviteService {
     private final PlanProperties properties;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final InviteLookupLimiter lookupLimiter;
 
     public InviteService(PlanRepository plans, PlanMemberRepository members, PlanInviteRepository invites,
             PlanAccessGuard access, PlanViewAssembler views, UserAccounts users, JoinCodeGenerator joinCodes,
-            SecretGenerator secrets, TokenHasher hasher, PlanProperties properties, Clock clock, ApplicationEventPublisher events) {
+            SecretGenerator secrets, TokenHasher hasher, PlanProperties properties, Clock clock,
+            ApplicationEventPublisher events, InviteLookupLimiter lookupLimiter) {
         this.events = events;
+        this.lookupLimiter = lookupLimiter;
         this.plans = plans;
         this.members = members;
         this.invites = invites;
@@ -104,7 +107,7 @@ public class InviteService {
 
     @Transactional(readOnly = true)
     public InvitePreviewView preview(UUID userId, String tokenOrCode) {
-        PlanInvite invite = resolve(tokenOrCode);
+        PlanInvite invite = resolve(userId, tokenOrCode);
         PlanDetailRow plan = plans.findDetail(invite.getPlanId()).orElseThrow(InviteService::notFound);
         Optional<MembershipStateRow> membership = members.findState(plan.id(), userId);
         boolean alreadyMember = membership.map(MembershipStateRow::isActive).orElse(false);
@@ -124,7 +127,7 @@ public class InviteService {
 
     @Transactional
     public PlanDetailView accept(UUID userId, String tokenOrCode) {
-        PlanInvite invite = resolve(tokenOrCode);
+        PlanInvite invite = resolve(userId, tokenOrCode);
         UUID planId = invite.getPlanId();
         plans.findByIdForUpdate(planId).filter(plan -> !plan.isDeleted()).orElseThrow(InviteService::notFound);
 
@@ -166,12 +169,18 @@ public class InviteService {
         }
     }
 
-    private PlanInvite resolve(String tokenOrCode) {
+    /** Unknown codes and tokens count against the user's guessing limit ({@link InviteLookupLimiter}). */
+    private PlanInvite resolve(UUID userId, String tokenOrCode) {
+        lookupLimiter.check(userId);
         String joinCode = joinCodes.asJoinCode(tokenOrCode);
         Optional<PlanInvite> invite = joinCode != null
                 ? invites.findByJoinCode(joinCode)
                 : invites.findByTokenHash(hasher.sha256Hex(tokenOrCode.strip()));
-        return invite.orElseThrow(InviteService::notFound);
+        if (invite.isEmpty()) {
+            lookupLimiter.recordFailure(userId);
+            throw notFound();
+        }
+        return invite.get();
     }
 
     /**
