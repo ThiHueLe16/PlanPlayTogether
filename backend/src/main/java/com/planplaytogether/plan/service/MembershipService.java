@@ -6,7 +6,9 @@ import com.planplaytogether.common.money.Money;
 import com.planplaytogether.plan.OpenBalance;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
+import com.planplaytogether.plan.MembershipEndedEvent;
 import com.planplaytogether.plan.PlanBalances;
+import com.planplaytogether.plan.PlanDeletedEvent;
 import com.planplaytogether.plan.PlanRole;
 import com.planplaytogether.plan.domain.MemberStatus;
 import com.planplaytogether.plan.domain.Plan;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,9 +46,11 @@ public class MembershipService {
     private final ObjectProvider<PlanBalances> balances;
     private final PlanProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public MembershipService(PlanRepository plans, PlanMemberRepository members, PlanAccessGuard access,
-            UserAccounts users, ObjectProvider<PlanBalances> balances, PlanProperties properties, Clock clock) {
+            UserAccounts users, ObjectProvider<PlanBalances> balances, PlanProperties properties, Clock clock, ApplicationEventPublisher events) {
+        this.events = events;
         this.plans = plans;
         this.members = members;
         this.access = access;
@@ -83,8 +88,10 @@ public class MembershipService {
 
         Instant now = clock.instant();
         me.leave(now);
+        events.publishEvent(new MembershipEndedEvent(planId, userId, userId, false, now));
         if (othersActive == 0) {
             plan.softDelete(userId, now, properties.restoreWindow());
+            events.publishEvent(new PlanDeletedEvent(planId, userId));
         }
     }
 
@@ -98,7 +105,9 @@ public class MembershipService {
         access.requireOwner(planId, ownerId);   // still the owner now that concurrent transfers are excluded?
         PlanMember member = activeMember(planId, memberId, ErrorCode.USER_NOT_FOUND);
         rejectOpenBalances(planId, memberId, plan.getCurrency());
-        member.remove(clock.instant());
+        Instant now = clock.instant();
+        member.remove(now);
+        events.publishEvent(new MembershipEndedEvent(planId, memberId, ownerId, true, now));
     }
 
     /** The old owner becomes MEMBER first: only one ACTIVE OWNER may exist at any moment (unique index). */

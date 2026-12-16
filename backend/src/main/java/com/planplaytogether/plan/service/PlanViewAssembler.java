@@ -14,9 +14,11 @@ import com.planplaytogether.plan.repository.PlanRepository;
 import com.planplaytogether.user.UserAccounts;
 import com.planplaytogether.user.UserSummary;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +58,10 @@ public class PlanViewAssembler {
         PlanBalances balanceSource = balances.getIfAvailable();
         Map<UUID, Long> nets = balanceSource == null ? Map.of() : balanceSource.netByPlan(userId, planIds);
         PlanUnreadCounts unreadSource = unreadCounts.getIfAvailable();
-        Map<UUID, Integer> unread = unreadSource == null ? Map.of() : unreadSource.unreadByPlan(userId, planIds);
+        Map<UUID, Instant> joinedAt = new LinkedHashMap<>();
+        cards.stream().filter(card -> card.joinedAt() != null)   // a card built for a just-created plan has none
+                .forEach(card -> joinedAt.put(card.id(), card.joinedAt()));
+        Map<UUID, Integer> unread = unreadSource == null ? Map.of() : unreadSource.unreadByPlan(userId, joinedAt);
 
         List<PlanSummaryView> views = new ArrayList<>(cards.size());
         for (PlanCardRow card : cards) {

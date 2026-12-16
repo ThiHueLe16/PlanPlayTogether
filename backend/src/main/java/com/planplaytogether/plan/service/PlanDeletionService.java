@@ -6,6 +6,7 @@ import com.planplaytogether.common.money.Money;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanBalances;
+import com.planplaytogether.plan.PlanDeletedEvent;
 import com.planplaytogether.plan.PlanContentCounter;
 import com.planplaytogether.plan.PlanContentKind;
 import com.planplaytogether.plan.PlanDebt;
@@ -34,6 +35,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Limit;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,11 +62,13 @@ public class PlanDeletionService {
     private final ObjectProvider<PlanBalances> balances;
     private final PlanProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public PlanDeletionService(PlanRepository plans, PlanMemberRepository members, PlanPurgeRepository purges,
             PlanAccessGuard access, PlanViewAssembler views, UserAccounts users,
             ObjectProvider<PlanContentCounter> counters, ObjectProvider<PlanBalances> balances,
-            PlanProperties properties, Clock clock) {
+            PlanProperties properties, Clock clock, ApplicationEventPublisher events) {
+        this.events = events;
         this.plans = plans;
         this.members = members;
         this.purges = purges;
@@ -119,6 +123,7 @@ public class PlanDeletionService {
                     "Type the plan's title exactly as shown to delete it.");
         }
         plan.softDelete(userId, now(), properties.restoreWindow());
+        events.publishEvent(new PlanDeletedEvent(planId, userId));
         return new PlanDeletionView(plan.getDeletedAt(), plan.getPurgeAfter());
     }
 

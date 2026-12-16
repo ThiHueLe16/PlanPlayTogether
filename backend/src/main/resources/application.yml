@@ -65,6 +65,13 @@ spring:
     virtual:
       enabled: true
 
+  # Domain events (Spring Modulith): a listener that failed (or a node that died) is retried at the next start;
+  # handled publications move to event_publication_archive instead of piling up in event_publication.
+  modulith:
+    events:
+      republish-outstanding-events-on-restart: true
+      completion-mode: archive
+
 server:
   port: ${PORT:8080}
   shutdown: graceful
@@ -123,6 +130,10 @@ ppt:
     purge-cron: "0 30 3 * * *"       # PlanPurgeJob, daily 03:30 UTC; "-" disables it
     purge-batch-size: 200            # plans purged per run at most (one transaction each)
     tombstone-retention: 90d         # how long restore answers 410 PLAN_PURGED instead of 404
+  chat:
+    messages-per-minute: 60          # per user, REST + STOMP together (429 RATE_LIMITED beyond)
+    typing-interval: 3s              # at most one TYPING signal per user and plan in this time
+    session-sweep-delay: PT30S       # how often STOMP sessions with an expired token are closed
   fx:
     provider-base-url: https://api.frankfurter.dev/v1
     provider-timeout: 3s

@@ -58,9 +58,14 @@ public class AccessTokenService {
 
     /** Returns the user id of a valid token; throws {@code TOKEN_EXPIRED} or {@code UNAUTHENTICATED} otherwise. */
     public UUID verify(String token) {
+        return verifyWithExpiry(token).userId();
+    }
+
+    /** Like {@link #verify}, plus when the token expires (a STOMP session must end then). */
+    public VerifiedAccessToken verifyWithExpiry(String token) {
         try {
             Claims claims = parser.parseSignedClaims(token).getPayload();
-            return UUID.fromString(claims.getSubject());
+            return new VerifiedAccessToken(UUID.fromString(claims.getSubject()), claims.getExpiration().toInstant());
         } catch (ExpiredJwtException ex) {
             throw new DomainException(ErrorCode.TOKEN_EXPIRED, "Your session token expired. Refresh it and retry.");
         } catch (JwtException | IllegalArgumentException | NullPointerException ex) {

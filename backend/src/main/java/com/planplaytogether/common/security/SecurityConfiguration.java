@@ -33,6 +33,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/**").permitAll();
                     auth.requestMatchers("/actuator/health/**", "/error").permitAll();
+                    // STOMP handshake: the client authenticates in the CONNECT frame (chat StompAuthInterceptor).
+                    auth.requestMatchers("/ws").permitAll();
                     if (apiDocsPublic) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     }

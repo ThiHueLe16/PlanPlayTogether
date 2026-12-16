@@ -4,6 +4,7 @@ import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.security.SecretGenerator;
 import com.planplaytogether.common.security.TokenHasher;
+import com.planplaytogether.plan.MemberJoinedEvent;
 import com.planplaytogether.plan.PlanAccess;
 import com.planplaytogether.plan.PlanAccessGuard;
 import com.planplaytogether.plan.PlanRole;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,10 +51,12 @@ public class InviteService {
     private final TokenHasher hasher;
     private final PlanProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public InviteService(PlanRepository plans, PlanMemberRepository members, PlanInviteRepository invites,
             PlanAccessGuard access, PlanViewAssembler views, UserAccounts users, JoinCodeGenerator joinCodes,
-            SecretGenerator secrets, TokenHasher hasher, PlanProperties properties, Clock clock) {
+            SecretGenerator secrets, TokenHasher hasher, PlanProperties properties, Clock clock, ApplicationEventPublisher events) {
+        this.events = events;
         this.plans = plans;
         this.members = members;
         this.invites = invites;
@@ -140,6 +144,7 @@ public class InviteService {
             members.save(PlanMember.join(planId, userId, PlanRole.MEMBER, now));
         }
         members.flush();
+        events.publishEvent(new MemberJoinedEvent(planId, userId, now));
         return views.detail(userId, planId, PlanRole.MEMBER);
     }
 

@@ -10,6 +10,28 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TextInputTest {
 
     @Test
+    void emojiSequencesAndJoinersAreAllowedButOtherFormatCharactersAreNot() {
+        String family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67";   // 👨‍👩‍👧 (ZWJ sequence)
+        String england = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC65\uDB40\uDC6E\uDB40\uDC67\uDB40\uDC7F";
+        String persian = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645";   // needs ZWNJ
+        assertThat(TextInput.requiredLine(family, "title", 10)).isEqualTo(family);
+        assertThat(TextInput.requiredLine(england, "title", 10)).isEqualTo(england);
+        assertThat(TextInput.requiredLine(persian, "title", 10)).isEqualTo(persian);
+        assertFieldError(() -> TextInput.requiredLine("a\u202Eb", "title", 10), "title");   // RTL override
+        assertFieldError(() -> TextInput.requiredLine("a\u200Bb", "title", 10), "title");   // zero-width space
+    }
+
+    @Test
+    void joinersAndTagsCannotHideTextOrPadNames() {
+        assertFieldError(() -> TextInput.requiredLine("Anna\uDB40\uDC41", "name", 10), "name");   // lone tag
+        assertFieldError(() -> TextInput.requiredLine("\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62", "name", 10), "name");   // no CANCEL TAG
+        assertFieldError(() -> TextInput.requiredLine("Anna\u200D", "name", 10), "name");   // trailing ZWJ
+        assertFieldError(() -> TextInput.requiredLine("\u200DAnna", "name", 10), "name");   // leading ZWJ
+        assertFieldError(() -> TextInput.requiredLine("An\u200D\u200Dna", "name", 10), "name");   // doubled
+        assertFieldError(() -> TextInput.requiredLine("An\u200D\u202Ena", "name", 10), "name");   // next to an override
+    }
+
+    @Test
     void requiredLineIsTrimmed() {
         assertThat(TextInput.requiredLine("  Munich trip \t", "title", 100)).isEqualTo("Munich trip");
     }
