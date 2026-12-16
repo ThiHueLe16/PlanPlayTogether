@@ -13,6 +13,7 @@ public record InvitePreviewView(
         String destination,
         LocalDate startDate,
         LocalDate endDate,
+        String coverUrl,
         UserSummary inviter,
         long memberCount,
         boolean alreadyMember) {

@@ -3,6 +3,7 @@ package com.planplaytogether.itinerary.service;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.id.UuidV7;
+import com.planplaytogether.itinerary.ItineraryEventChanged;
 import com.planplaytogether.itinerary.repository.EventPhotoRepository;
 import com.planplaytogether.itinerary.repository.EventPhotoRow;
 import com.planplaytogether.itinerary.repository.ItineraryEventRepository;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,15 +36,17 @@ public class EventPhotoService {
     private final PlanAccessGuard access;
     private final MediaLibrary media;
     private final UserAccounts users;
+    private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
     public EventPhotoService(ItineraryEventRepository events, EventPhotoRepository photos, PlanAccessGuard access,
-            MediaLibrary media, UserAccounts users, Clock clock) {
+            MediaLibrary media, UserAccounts users, ApplicationEventPublisher publisher, Clock clock) {
         this.events = events;
         this.photos = photos;
         this.access = access;
         this.media = media;
         this.users = users;
+        this.publisher = publisher;
         this.clock = clock;
     }
 
@@ -58,6 +62,7 @@ public class EventPhotoService {
         UUID id = UuidV7.generate();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         photos.insert(id, eventId, mediaId, userId, now);
+        publisher.publishEvent(new ItineraryEventChanged(planId, eventId, userId));
         MediaUrls urls = media.urlsOf(List.of(mediaId)).get(mediaId);
         return new EventPhotoView(id, urls.url(), urls.thumbUrl(), users.summariesOf(List.of(userId)).get(userId), now);
     }
@@ -74,6 +79,7 @@ public class EventPhotoService {
         }
         if (photos.delete(eventId, photoId).isPresent()) {   // a concurrent delete may have won
             media.release(List.of(photo.mediaId()));
+            publisher.publishEvent(new ItineraryEventChanged(plan.planId(), eventId, userId));
         }
     }
 

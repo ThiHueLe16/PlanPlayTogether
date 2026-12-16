@@ -53,16 +53,15 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - media/S3 slice (uploads, `complete`, `MediaLibrary`, `media_deletions` outbox and `MediaCleanupJob`, receipts)
   - settlements (create, list, confirm, reject, cancel; `SettlementChangedEvent`)
   - fx `GET /fx/suggested-rate` (Frankfurter/ECB, Redis cache)
-  - chat REST + STOMP (`/ws`, simple broker; SYSTEM messages and activity signals from domain events; read markers in `chat_read_states`)
+  - chat REST + STOMP (`/ws`, simple broker; SYSTEM messages and activity signals from domain events of every module, incl. expense/event edits and deletes; read markers in `chat_read_states`)
   - `GET /users/{userId}` (plan module `PeopleController`; only people sharing an active plan, else 404)
 - **Cross-module patterns in use:**
   - Content writes start with `PlanAccessGuard.lockForContentChange`; lock order is plan → event → expense/settlement.
-  - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference; release after flushing).
+  - Media is a bottom module: other modules call the exported `MediaLibrary` (attach every reference **before** changing the owning entity — `attach` flushes, so a later change would bump `version` twice; release after flushing).
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - The remaining endpoint work: chat follow-ups (activity for expense edits/deletes and event create/edit).
-  - Then polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+  - Polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

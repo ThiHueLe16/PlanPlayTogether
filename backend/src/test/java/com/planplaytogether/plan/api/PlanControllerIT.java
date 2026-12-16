@@ -250,17 +250,56 @@ class PlanControllerIT extends ApiTestSupport {
         UUID used = upload(anna, "PLAN_COVER");
         createWith(anna, "\"coverMediaId\":\"" + used + "\"").andExpect(status().isCreated());
         expectCoverError(patchAs(anna, url, cover(used, 0)), 404, "MEDIA_NOT_FOUND");
+        long plansBefore = myPlanCount(anna);
         expectCoverError(createWith(anna, "\"coverMediaId\":\"" + upload(anna, "EVENT_PHOTO") + "\""),
                 404, "MEDIA_NOT_FOUND");
+        assertThat(myPlanCount(anna)).isEqualTo(plansBefore);   // the refused create left no plan behind
+
+        UUID stale = upload(anna, "PLAN_COVER");
+        patchAs(anna, url, "{\"title\":\"Moved on\",\"version\":0}").andExpect(status().isOk());
+        expectError(patchAs(anna, url, cover(stale, 0)), 409, "VERSION_CONFLICT");
+        assertThat(jdbc.queryForObject("SELECT attached_at IS NULL FROM media_objects WHERE id = ?", Boolean.class,
+                stale)).isTrue();
         expectError(patchAs(anna, url, "{\"coverMediaId\":\"not-a-uuid\",\"version\":0}"), 400,
                 "VALIDATION_FAILED");
 
         UUID bens = upload(ben, "PLAN_COVER");
         expectError(patchAs(ben, url, cover(bens, 0)), 403, "FORBIDDEN");
         expectError(patchAs(newUser(), url, cover(bens, 0)), 403, "NOT_PLAN_MEMBER");
-        getAs(anna, url).andExpect(jsonPath("$.coverUrl").doesNotExist()).andExpect(jsonPath("$.version").value(0));
+        getAs(anna, url).andExpect(jsonPath("$.coverUrl").doesNotExist()).andExpect(jsonPath("$.version").value(1));
         assertThat(jdbc.queryForObject("SELECT attached_at IS NULL FROM media_objects WHERE id = ?", Boolean.class,
                 bens)).isTrue();   // a refused PATCH leaves the upload free
+    }
+
+    @Test
+    void coverShowsInInvitePreviewAndRestoreAndANewOwnerReplacesIt() throws Exception {
+        TestUser anna = newUser();
+        TestUser ben = newUser();
+        String created = createWith(anna, "\"coverMediaId\":\"" + upload(anna, "PLAN_COVER") + "\"")
+                .andReturn().getResponse().getContentAsString();
+        UUID planId = UUID.fromString(JsonPath.read(created, "$.id"));
+        UUID annasCover = jdbc.queryForObject("SELECT cover_media_id FROM plans WHERE id = ?", UUID.class, planId);
+
+        getAs(ben, "/api/v1/invites/" + createInvite(anna, planId, null).joinCode())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").isString());
+        join(anna, planId, ben);
+
+        deletePlan(anna, planId, "Trip").andExpect(status().isOk());
+        postAs(anna, "/api/v1/plans/" + planId + "/restore", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").isString());
+
+        postAs(anna, "/api/v1/plans/" + planId + "/transfer-ownership", "{\"newOwnerId\":\"" + ben.id() + "\"}")
+                .andExpect(status().isNoContent());
+        int version = JsonPath.read(getAs(ben, "/api/v1/plans/" + planId).andReturn().getResponse()
+                .getContentAsString(), "$.version");
+        patchAs(ben, "/api/v1/plans/" + planId, "{\"title\":\"Ben's trip\",\"coverMediaId\":\""
+                + upload(ben, "PLAN_COVER") + "\",\"version\":" + version + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coverUrl").isString())
+                .andExpect(jsonPath("$.version").value(version + 1));   // title + cover in one request: one bump
+        assertThat(mediaExists(annasCover)).isFalse();        // released although uploaded by the previous owner
     }
 
     @Test
@@ -279,6 +318,10 @@ class PlanControllerIT extends ApiTestSupport {
             String code) throws Exception {
         expectError(result, status, code);
         result.andExpect(jsonPath("$.details.field").value("coverMediaId"));
+    }
+
+    private long myPlanCount(TestUser user) {
+        return jdbc.queryForObject("SELECT count(*) FROM plan_members WHERE user_id = ?", Long.class, user.id());
     }
 
     private boolean mediaExists(UUID mediaId) {

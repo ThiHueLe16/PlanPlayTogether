@@ -12,6 +12,7 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import com.jayway.jsonpath.JsonPath;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -303,6 +304,47 @@ class ChatStompIT extends ApiTestSupport {
     }
 
     @Test
+    void expenseEditsAndDeletesAndEventChangesAreSignalled() throws Exception {
+        TestUser a = newUser();
+        UUID planId = createPlan(a);
+        Connection ca = connect(a.token());
+        BlockingQueue<Map<String, Object>> activity = subscribe(ca, "/topic/plans/" + planId + "/activity");
+        awaitSubscribers("/topic/plans/" + planId + "/activity", 1);
+        String expenseId = JsonPath.read(createExpenseJson(a, planId), "$.id");
+        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EXPENSE_CHANGED:" + expenseId, "BALANCES_CHANGED");
+        String expenseUrl = "/api/v1/expenses/" + expenseId;
+
+        patchAs(a, expenseUrl, expenseJson(a, "Cab", 1000, 0)).andExpect(status().isOk());
+        assertThat(signals(activity, 1)).containsExactly("EXPENSE_CHANGED:" + expenseId);   // title only
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+        patchAs(a, expenseUrl, expenseJson(a, "Cab", 1000, 1)).andExpect(status().isOk());   // no change, no signal
+        patchAs(a, expenseUrl, expenseJson(a, "Cab", 1500, 1)).andExpect(status().isOk());
+        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EXPENSE_CHANGED:" + expenseId, "BALANCES_CHANGED");
+        deleteAs(a, expenseUrl).andExpect(status().isNoContent());
+        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EXPENSE_CHANGED:" + expenseId, "BALANCES_CHANGED");
+
+        String eventId = JsonPath.read(postAs(a, "/api/v1/plans/" + planId + "/events", "{\"title\":\"Boat\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+        patchAs(a, "/api/v1/events/" + eventId, "{\"title\":\"Boat trip\",\"version\":0}")
+                .andExpect(status().isOk());
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+        postAs(a, "/api/v1/events/" + eventId + "/photos", "{\"mediaId\":\"" + upload(a, "EVENT_PHOTO") + "\"}")
+                .andExpect(status().isCreated());
+        assertThat(signals(activity, 1)).containsExactly("EVENT_CHANGED:" + eventId);
+
+        // Deleting the event with its expenses: the linked expense is deleted with it.
+        String linked = JsonPath.read(postExpense(a, planId,
+                expenseJson(a, "Tickets", 800, 0).replace("\"version\":0", "\"eventId\":\"" + eventId + "\"")),
+                "$.id");
+        assertThat(signals(activity, 2)).containsExactlyInAnyOrder("EXPENSE_CHANGED:" + linked, "BALANCES_CHANGED");
+        deleteAs(a, "/api/v1/events/" + eventId + "?deleteExpenses=true").andExpect(status().isOk());
+        assertThat(signals(activity, 3)).containsExactlyInAnyOrder("EVENT_CHANGED:" + eventId,
+                "EXPENSE_CHANGED:" + linked, "BALANCES_CHANGED");
+        assertThat(activity.poll(1, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
     void aRemovedMemberStopsReceivingThePlan() throws Exception {
         TestUser a = newUser();
         TestUser b = newUser();
@@ -385,17 +427,38 @@ class ChatStompIT extends ApiTestSupport {
     }
 
     private String createExpenseJson(TestUser payer, UUID planId) throws Exception {
+        return postExpense(payer, planId, """
+                {"title":"Taxi","paidBy":"%s","original":{"amountMinor":1000,"currency":"EUR"},
+                 "splitType":"EQUAL","participants":[{"userId":"%s"}]}""".formatted(payer.id(), payer.id()));
+    }
+
+    private String postExpense(TestUser payer, UUID planId, String json) throws Exception {
         return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .post("/api/v1/plans/" + planId + "/expenses")
                         .header("Authorization", "Bearer " + payer.token())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"title":"Taxi","paidBy":"%s","original":{"amountMinor":1000,"currency":"EUR"},
-                                 "splitType":"EQUAL","participants":[{"userId":"%s"}]}"""
-                                .formatted(payer.id(), payer.id())))
+                        .content(json))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    private static String expenseJson(TestUser payer, String title, long amountMinor, long version) {
+        return """
+                {"title":"%s","paidBy":"%s","original":{"amountMinor":%d,"currency":"EUR"},
+                 "splitType":"EQUAL","participants":[{"userId":"%s"}],"version":%d}"""
+                .formatted(title, payer.id(), amountMinor, payer.id(), version);
+    }
+
+    /** The next {@code n} activity signals as {@code TYPE:entityId} (or just {@code TYPE} without an entity). */
+    private static List<String> signals(BlockingQueue<Map<String, Object>> queue, int n) throws InterruptedException {
+        List<String> signals = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Map<String, Object> signal = next(queue);
+            Object entityId = signal.get("entityId");
+            signals.add(signal.get("type") + (entityId == null ? "" : ":" + entityId));
+        }
+        return signals;
     }
 
     private Connection connect(String token) throws Exception {

@@ -4,6 +4,9 @@ import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.pagination.CursorPage;
 import com.planplaytogether.common.pagination.InstantIdCursor;
+import com.planplaytogether.common.money.Money;
+import com.planplaytogether.expense.ExpenseDeletedEvent;
+import com.planplaytogether.expense.ExpenseEditedEvent;
 import com.planplaytogether.expense.ExpenseLoggedEvent;
 import com.planplaytogether.expense.domain.Expense;
 import com.planplaytogether.expense.domain.ExpenseDetails;
@@ -144,17 +147,19 @@ public class ExpenseService {
         if (termsChanged) {
             requireNoFormerMember(planId, current.people());
             requireActive(planId, terms.people());
+        }
+        ExpenseDetails was = expense.details();
+        boolean receiptChanged = !Objects.equals(details.receiptMediaId(), was.receiptMediaId());
+        if (receiptChanged && details.receiptMediaId() != null) {
+            // Before any entity change: attach flushes the persistence context, which would bump version twice.
+            media.attach(details.receiptMediaId(), userId, MediaKind.RECEIPT, planId, "receiptMediaId");
+        }
+        UUID replacedReceipt = receiptChanged ? was.receiptMediaId() : null;
+        if (termsChanged) {
             expense.changeTerms(terms, clock.instant());
         }
-        UUID replacedReceipt = null;
-        ExpenseDetails was = expense.details();
-        if (!details.equals(was)) {
-            if (!Objects.equals(details.receiptMediaId(), was.receiptMediaId())) {
-                if (details.receiptMediaId() != null) {
-                    media.attach(details.receiptMediaId(), userId, MediaKind.RECEIPT, planId, "receiptMediaId");
-                }
-                replacedReceipt = was.receiptMediaId();
-            }
+        boolean detailsChanged = !details.equals(was);
+        if (detailsChanged) {
             expense.changeDetails(details, clock.instant());
         }
         // One flush, so one version bump however much changed; a payer change also cascades to the split rows' FK
@@ -165,6 +170,9 @@ public class ExpenseService {
         }
         if (replacedReceipt != null) {
             media.release(List.of(replacedReceipt));   // after the flush: nothing references it any more
+        }
+        if (termsChanged || detailsChanged) {
+            publisher.publishEvent(new ExpenseEditedEvent(planId, expenseId, userId, termsChanged));
         }
         return views.detail(planId, userId, expenseId);
     }
@@ -182,6 +190,8 @@ public class ExpenseService {
             expenses.flush();   // the reference is gone before the media row is
             media.release(List.of(receipt));
         }
+        publisher.publishEvent(new ExpenseDeletedEvent(planId, expenseId, userId, expense.details().title(),
+                Money.of(expense.getAmountMinor(), expense.getCurrency())));
     }
 
     private List<SplitShare> currentShares(UUID expenseId) {

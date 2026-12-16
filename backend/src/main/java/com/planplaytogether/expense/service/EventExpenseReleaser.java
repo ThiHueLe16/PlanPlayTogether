@@ -1,5 +1,8 @@
 package com.planplaytogether.expense.service;
 
+import com.planplaytogether.common.money.Money;
+import com.planplaytogether.expense.ExpenseDeletedEvent;
+import com.planplaytogether.expense.ExpenseEditedEvent;
 import com.planplaytogether.expense.domain.Expense;
 import com.planplaytogether.expense.repository.ExpenseRepository;
 import com.planplaytogether.expense.repository.ExpenseSplitRepository;
@@ -16,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,15 +36,17 @@ public class EventExpenseReleaser implements EventExpenseLinks {
     private final PlanAccessGuard access;
     private final PlanMembershipQuery memberships;
     private final MediaLibrary media;
+    private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
     public EventExpenseReleaser(ExpenseRepository expenses, ExpenseSplitRepository splits, PlanAccessGuard access,
-            PlanMembershipQuery memberships, MediaLibrary media, Clock clock) {
+            PlanMembershipQuery memberships, MediaLibrary media, ApplicationEventPublisher publisher, Clock clock) {
         this.expenses = expenses;
         this.splits = splits;
         this.access = access;
         this.memberships = memberships;
         this.media = media;
+        this.publisher = publisher;
         this.clock = clock;
     }
 
@@ -66,9 +72,12 @@ public class EventExpenseReleaser implements EventExpenseLinks {
                 if (receipt != null) {
                     receipts.add(receipt);
                 }
+                publisher.publishEvent(new ExpenseDeletedEvent(planId, expense.getId(), actorId,
+                        expense.details().title(), Money.of(expense.getAmountMinor(), expense.getCurrency())));
                 deleted++;
             } else {
                 expense.unlinkEvent(now);
+                publisher.publishEvent(new ExpenseEditedEvent(planId, expense.getId(), actorId, false));
                 moved++;
             }
         }

@@ -59,8 +59,8 @@ public class PlanService {
         this.members = members;
         this.access = access;
         this.views = views;
-        this.media = media;
         this.scheduleGuard = scheduleGuard;
+        this.media = media;
         this.clock = clock;
     }
 
@@ -81,7 +81,9 @@ public class PlanService {
         if (request.coverMediaId() != null) {
             // The plan row exists now (media_objects.plan_id references it); nobody else can see it yet.
             media.attach(request.coverMediaId(), userId, MediaKind.PLAN_COVER, plan.getId(), COVER_FIELD);
-            plans.setInitialCover(plan.getId(), request.coverMediaId());
+            if (plans.setInitialCover(plan.getId(), request.coverMediaId()) != 1) {
+                throw new IllegalStateException("setInitialCover is only for a plan created in this transaction");
+            }
         }
         return views.detail(userId, plan.getId(), PlanRole.OWNER);
     }
@@ -119,6 +121,17 @@ public class PlanService {
                     Map.of("currentVersion", plan.getVersion()));
         }
         Instant now = clock.instant();
+        // The cover first: attach flushes the persistence context, so a field changed before it would be written
+        // (and the version bumped) twice. The plan row is locked FOR UPDATE, which covers attach's lock requirement.
+        UUID cover = changes.coverMediaId() == null ? plan.getCoverMediaId() : changes.coverMediaId().orElse(null);
+        boolean coverChanged = !Objects.equals(cover, plan.getCoverMediaId());
+        if (coverChanged && cover != null) {
+            media.attach(cover, userId, MediaKind.PLAN_COVER, planId, COVER_FIELD);
+        }
+        UUID replacedCover = coverChanged ? plan.getCoverMediaId() : null;
+        if (coverChanged) {
+            plan.changeCover(cover, now);
+        }
 
         if (changes.title() != null) {
             String title = PlanFieldRules.title(required(changes.title(), "title"));
@@ -151,18 +164,6 @@ public class PlanService {
             String currency = PlanFieldRules.currency(required(changes.currency(), "currency"));
             if (!currency.equals(plan.getCurrency())) {
                 plan.changeCurrency(currency, now);
-            }
-        }
-        UUID replacedCover = null;
-        if (changes.coverMediaId() != null) {
-            UUID cover = changes.coverMediaId().orElse(null);
-            if (!Objects.equals(cover, plan.getCoverMediaId())) {
-                if (cover != null) {
-                    // The plan row is locked FOR UPDATE, which covers attach's lockForContentChange requirement.
-                    media.attach(cover, userId, MediaKind.PLAN_COVER, planId, COVER_FIELD);
-                }
-                replacedCover = plan.getCoverMediaId();
-                plan.changeCover(cover, now);
             }
         }
 

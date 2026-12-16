@@ -142,9 +142,9 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   size/type differ from the request → `422 MEDIA_NOT_READY` (upload again). The completed bytes are then fixed: PUTting
   to the upload URL again changes nothing. Completing a READY upload again answers the same.
 - **Attaching** (sending a `mediaId` in another request): it must be your own upload of the matching `kind`
-  (`avatarMediaId` → `AVATAR`, `coverMediaId` → `PLAN_COVER`, event photo → `EVENT_PHOTO`, `receiptMediaId` → `RECEIPT`, `proofMediaId` → `PROOF`,
-  chat → `CHAT_IMAGE`) and not attached anywhere yet — else `404 MEDIA_NOT_FOUND`; not completed → `422 MEDIA_NOT_READY`.
-  Both carry `details.field` (the request field). An upload is used **once**: upload again to reuse an image.
+  (`avatarMediaId` → `AVATAR`, `coverMediaId` → `PLAN_COVER`, event photo → `EVENT_PHOTO`, `receiptMediaId` →
+  `RECEIPT`, `proofMediaId` → `PROOF`, chat → `CHAT_IMAGE`) and not attached anywhere yet — else `404 MEDIA_NOT_FOUND`;
+  not completed → `422 MEDIA_NOT_READY`. Both carry `details.field` (the request field). An upload is used **once**: upload again to reuse an image.
 - **Lifetime:** uploads not completed within 24 h, or completed but never attached within 24 h, are deleted. Replacing or
   removing an avatar, plan cover, photo or receipt deletes its file; purging a plan deletes all of its files.
 
@@ -166,7 +166,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
 | `POST /plans` | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
 | `GET /plans/{planId}` | member | – | `PlanDetail` |
-| `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
+| `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` (`coverMediaId`: id / `null` / absent, see **Cover**) | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
 | `GET /plans/{planId}/deletion-preview` | OWNER | – | `{"eventCount", "photoCount", "expenseCount", "messageCount", "openBalances": [{"from": UserSummary, "to": UserSummary, "amount": Money}]}` |
 | `DELETE /plans/{planId}` | OWNER | `{"confirmTitle": "Munich Weekend"}` | `200 {"deletedAt", "purgeAfter"}`; title mismatch → `422 CONFIRMATION_MISMATCH` |
 | `GET /plans/deleted` | me | – | `[{"id", "title", "deletedAt", "purgeAfter"}]` — deleted plans I can restore (`deleted_by` = me) |
@@ -178,7 +178,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
 | `GET /plans/{planId}/invites` | member | – | usable invites (not revoked, expired or used up), no tokens: `[{"inviteId", "joinCode", "expiresAt", "useCount", "maxUses"?}]` |
 | `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
-| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "inviter": UserSummary /* incl. avatarUrl, also for non-members */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
+| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "coverUrl"?, "inviter": UserSummary /* incl. avatarUrl, also for non-members */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
 | `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
 
 - **Plan fields.** `title` 1–100, `destination` ≤ 120 (single line), `description` ≤ 2000 (may contain `\n`); all
@@ -411,7 +411,7 @@ Rules:
   `pendingSettlementId`, §6): cancel/reject or confirm it first. Parties who left later are shown with `isFormerMember`.
 - Creates for one pair are serialised: of two concurrent requests one wins, the other gets `409 SETTLEMENT_ALREADY_PENDING`
   with its id. A confirmation racing a create is seen by it, so a debt is never paid twice.
-- Every create/confirm/reject/cancel publishes `SettlementChangedEvent` (chat will write a SYSTEM message).
+- Every create/confirm/reject/cancel publishes `SettlementChangedEvent` (chat writes a SYSTEM message, §9).
 The balance limit is checked when the settlement is **created**, not again on confirm: if the debt shrank meanwhile (an
 expense was deleted), the money still moved, so the pair flips and the creditor now owes the difference.
 
@@ -438,8 +438,9 @@ Rules (REST and STOMP alike):
   `422 MEDIA_NOT_READY`, field `mediaId`), `body` = optional caption. `type: "SYSTEM"` cannot be sent (field `type`).
 - At most 60 messages per user and minute (REST + STOMP) → `429 RATE_LIMITED` with `Retry-After`.
 - `SYSTEM` messages are written by the server (English text snapshot, `ref` for tap-through, no `sender`): an expense
-  was added (`EXPENSE`), a settlement was recorded/confirmed/rejected/cancelled (`SETTLEMENT`), an event was removed
-  (`EVENT`), someone joined/left/was removed (`MEMBER`, `ref.id` = that user). They appear shortly after the change
+  was added or deleted (`EXPENSE`), a settlement was recorded/confirmed/rejected/cancelled (`SETTLEMENT`), an event was
+  added or removed (`EVENT`), someone joined/left/was removed (`MEMBER`, `ref.id` = that user). Edits of expenses and
+  events are only signalled (§10), never written to the chat. They appear shortly after the change
   (written asynchronously).
 - `read`: the message must belong to the plan (`404 MESSAGE_NOT_FOUND`); the marker only moves forward, so calls from
   several devices in any order are fine. It drives `unreadCount` (§6).
@@ -464,9 +465,15 @@ Heartbeats: the server offers 10 s / 10 s.
 SUBSCRIBE to `/topic/plans/{planId}/messages|activity` is allowed only for ACTIVE members; besides those only
 `/user/queue/errors`. On `PLAN_DELETED`, or when the caller leaves or is removed, the server drops their subscriptions
 to that plan (and says so on `/user/queue/errors`); the connection stays open for other plans.
-Activity signals sent today: `EXPENSE_CHANGED` + `BALANCES_CHANGED` (expense added), `SETTLEMENT_CHANGED` (+
-`BALANCES_CHANGED` when confirmed), `EVENT_CHANGED` (event removed), `MEMBER_CHANGED`, `PLAN_DELETED`, `TYPING`.
-Not yet signalled: expense edits/deletes, event creation/edits — refetch on screen focus until then.
+Activity signals (`entityId` = the changed entity):
+- `EXPENSE_CHANGED` — an expense was added, edited, deleted, or moved to plan level because its event was deleted.
+  With `BALANCES_CHANGED` (no `entityId`) whenever balances may have moved: added, deleted, or an edit of amount,
+  currency, rate, payer or split (a title, note, receipt or event-link edit does not).
+- `SETTLEMENT_CHANGED` — any settlement transition; `BALANCES_CHANGED` too when it is confirmed.
+- `EVENT_CHANGED` — an event was added, edited (fields, who is going, photos) or removed.
+- `MEMBER_CHANGED`, `PLAN_DELETED`, `TYPING`.
+A request that changes nothing sends no signal. Signals are sent shortly after the change (asynchronously) and may
+arrive in any order.
 The broker runs in-process (one backend node); scaling out needs a STOMP broker relay.
 
 ## 11. Error codes

@@ -118,7 +118,8 @@ public class InviteService {
                 .map(summary -> summary.asFormerMember(!inviterActive))
                 .orElse(null);
         return new InvitePreviewView(plan.id(), plan.title(), plan.destination(), plan.startDate(),
-                plan.endDate(), inviter, members.countActive(plan.id()), alreadyMember);
+                plan.endDate(), views.coverUrlOf(plan.coverMediaId()), inviter, members.countActive(plan.id()),
+                alreadyMember);
     }
 
     @Transactional

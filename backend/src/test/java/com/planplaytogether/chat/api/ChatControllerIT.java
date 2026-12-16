@@ -11,6 +11,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.planplaytogether.expense.api.ExpenseApiTestSupport;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
@@ -173,13 +174,27 @@ class ChatControllerIT extends ExpenseApiTestSupport {
                 .andExpect(jsonPath("$.items[?(@.type == 'SYSTEM')].sender").value(hasSize(0)));
 
         deleteAs(a, "/api/v1/expenses/" + expense).andExpect(status().isNoContent());
+        String event = postAs(b, "/api/v1/plans/" + planId + "/events", "{\"title\":\"Boat\"}")
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        patchAs(b, "/api/v1/events/" + JsonPath.read(event, "$.id"), "{\"title\":\"Boat trip\",\"version\":0}")
+                .andExpect(status().isOk());   // edits are signalled only, never a SYSTEM message
         postAs(b, "/api/v1/plans/" + planId + "/leave", null).andExpect(status().isNoContent());
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-            String latest = getAs(a, "/api/v1/plans/" + planId + "/messages?limit=1")
-                    .andReturn().getResponse().getContentAsString();
-            assertThat((String) JsonPath.read(latest, "$.items[0].body")).endsWith("left the plan");
-            assertThat((String) JsonPath.read(latest, "$.items[0].ref.type")).isEqualTo("MEMBER");
-            assertThat((String) JsonPath.read(latest, "$.items[0].ref.id")).isEqualTo(b.id().toString());
+            String all = getAs(a, "/api/v1/plans/" + planId + "/messages?limit=100")
+                    .andReturn().getResponse().getContentAsString();   // async listeners: any order
+            List<Map<String, Object>> system = JsonPath.read(all, "$.items[?(@.type == 'SYSTEM')]");
+            assertThat(system).extracting(message -> (String) message.get("body"))
+                    .anySatisfy(body -> assertThat(body).endsWith("deleted “Dinner” · EUR 18.55"))
+                    .anySatisfy(body -> assertThat(body).endsWith("added “Boat” to the itinerary"))
+                    .anySatisfy(body -> assertThat(body).endsWith("left the plan"))
+                    .noneSatisfy(body -> assertThat(body).contains("Boat trip"));
+            assertThat(system).hasSize(5);   // b joined, Dinner added, Dinner deleted, Boat added, b left
+            assertThat(JsonPath.<List<String>>read(all, "$.items[?(@.body =~ /.*deleted.*/)].ref.id"))
+                    .containsExactly(expense.toString());
+            assertThat(JsonPath.<List<String>>read(all, "$.items[?(@.body =~ /.*itinerary/)].ref.type"))
+                    .containsExactly("EVENT");
+            assertThat(JsonPath.<List<String>>read(all, "$.items[?(@.body =~ /.*left the plan/)].ref.id"))
+                    .containsExactly(b.id().toString());
         });
     }
 

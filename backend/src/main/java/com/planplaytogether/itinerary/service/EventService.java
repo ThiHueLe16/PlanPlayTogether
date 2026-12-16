@@ -4,6 +4,8 @@ import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.itinerary.EventExpenseLinks;
 import com.planplaytogether.itinerary.EventExpenseOutcome;
+import com.planplaytogether.itinerary.ItineraryEventChanged;
+import com.planplaytogether.itinerary.ItineraryEventCreated;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
 import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.itinerary.domain.EventContent;
@@ -78,6 +80,7 @@ public class EventService {
         if (going != null) {
             attendees.replace(event.getId(), going);
         }
+        publisher.publishEvent(new ItineraryEventCreated(planId, event.getId(), userId, content.title()));
         return views.detail(planId, plan.currency(), event.getId());
     }
 
@@ -114,12 +117,17 @@ public class EventService {
                 merge(changes.lng(), was.lng()),
                 merge(changes.notes(), was.notes()),
                 changes.links() == null ? was.links() : changes.links().orElse(List.of()));
-        if (!schedule.equals(current) || !content.equals(was)) {
+        boolean changed = !schedule.equals(current) || !content.equals(was);
+        if (changed) {
             event.apply(schedule, content, clock.instant());
             events.flush();   // bumps version now, so the answer carries it
         }
         if (changes.attendeeIds() != null) {
             setGoing(event, changes.attendeeIds().map(ids -> activeMembersOnly(planId, ids)).orElse(null));
+            changed = true;
+        }
+        if (changed) {
+            changed(planId, event, userId);
         }
         return views.detail(planId, plan.currency(), eventId);
     }
@@ -131,6 +139,7 @@ public class EventService {
         PlanAccess plan = access.lockForContentChange(planId, userId);
         ItineraryEvent event = events.findActiveForUpdate(eventId).orElseThrow(EventService::notFound);
         setGoing(event, everyone ? null : activeMembersOnly(planId, userIds));
+        changed(planId, event, userId);
         return views.detail(planId, plan.currency(), eventId);
     }
 
@@ -142,6 +151,7 @@ public class EventService {
         ItineraryEvent event = events.findActiveForUpdate(eventId).orElseThrow(EventService::notFound);
         if (!event.isEveryoneAttends()) {
             attendees.add(eventId, userId);
+            changed(planId, event, userId);
         }
     }
 
@@ -158,6 +168,7 @@ public class EventService {
         } else {
             attendees.remove(eventId, userId);
         }
+        changed(planId, event, userId);
     }
 
     /**
@@ -181,6 +192,10 @@ public class EventService {
         event.softDelete(clock.instant());
         publisher.publishEvent(new ItineraryEventDeleted(planId, eventId, userId));
         return new EventDeletionView(expenses.moved(), expenses.deleted(), photoMediaIds.size());
+    }
+
+    private void changed(UUID planId, ItineraryEvent event, UUID actorId) {
+        publisher.publishEvent(new ItineraryEventChanged(planId, event.getId(), actorId));
     }
 
     /** {@code going == null}: everyone; else exactly these people. Never bumps {@code version} (see the entity). */

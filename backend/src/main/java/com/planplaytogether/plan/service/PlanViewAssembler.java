@@ -49,9 +49,9 @@ public class PlanViewAssembler {
         this.plans = plans;
         this.members = members;
         this.users = users;
-        this.media = media;
         this.balances = balances;
         this.unreadCounts = unreadCounts;
+        this.media = media;
     }
 
     public List<PlanSummaryView> summaries(UUID userId, List<PlanCardRow> cards) {
@@ -90,6 +90,11 @@ public class PlanViewAssembler {
         UserSummary createdBy = users.summariesOf(List.of(plan.createdBy())).get(plan.createdBy());
         return new PlanDetailView(summary, plan.description(), days(plan.startDate(), plan.endDate()), myRole,
                 createdBy, plan.version());
+    }
+
+    /** The pre-signed URL of a plan's cover; {@code null} without a cover. */
+    public String coverUrlOf(UUID coverMediaId) {
+        return coverMediaId == null ? null : coverUrl(media.urlsOf(List.of(coverMediaId)), coverMediaId);
     }
 
     private Previews previews(List<UUID> planIds) {

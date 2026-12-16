@@ -427,8 +427,9 @@ class ExpenseControllerIT extends ExpenseApiTestSupport {
 
         // Deleting an expense releases its receipt (expenses cannot be restored).
         UUID third = upload(b, "RECEIPT");
-        patchAs(b, url, withVersion(withReceipt(equalJson("Cab", b, 1000, owner, b), third), 3))
-                .andExpect(status().isOk());
+        patchAs(b, url, withVersion(withReceipt(equalJson("Cab", b, 1200, owner, b), third), 3))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(4));   // amount + receipt in one request: one bump
         deleteAs(b, url).andExpect(status().isNoContent());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM media_objects WHERE id = ?", Long.class, third))
                 .isZero();

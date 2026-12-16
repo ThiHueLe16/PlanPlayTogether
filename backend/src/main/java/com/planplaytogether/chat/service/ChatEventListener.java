@@ -4,8 +4,12 @@ import com.planplaytogether.chat.domain.ActivityType;
 import com.planplaytogether.chat.domain.ChatRefType;
 import com.planplaytogether.common.money.CurrencyMinorUnits;
 import com.planplaytogether.common.money.Money;
+import com.planplaytogether.expense.ExpenseDeletedEvent;
+import com.planplaytogether.expense.ExpenseEditedEvent;
 import com.planplaytogether.expense.ExpenseLoggedEvent;
 import com.planplaytogether.expense.SettlementChangedEvent;
+import com.planplaytogether.itinerary.ItineraryEventChanged;
+import com.planplaytogether.itinerary.ItineraryEventCreated;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
 import com.planplaytogether.plan.MemberJoinedEvent;
 import com.planplaytogether.plan.MembershipEndedEvent;
@@ -49,6 +53,25 @@ public class ChatEventListener {
     }
 
     @ApplicationModuleListener
+    void on(ExpenseEditedEvent event) {
+        UserSummary actor = people(event.actorId()).get(event.actorId());
+        signal(event.planId(), ActivityType.EXPENSE_CHANGED, event.expenseId(), actor);
+        if (event.balancesChanged()) {
+            signal(event.planId(), ActivityType.BALANCES_CHANGED, null, actor);
+        }
+    }
+
+    @ApplicationModuleListener
+    void on(ExpenseDeletedEvent event) {
+        Map<UUID, UserSummary> people = people(event.actorId());
+        system.write(event.planId(), "expense-deleted:" + event.expenseId(),
+                name(people, event.actorId()) + " deleted “" + event.title() + "” · " + format(event.amount()),
+                ChatRefType.EXPENSE, event.expenseId());
+        signal(event.planId(), ActivityType.EXPENSE_CHANGED, event.expenseId(), people.get(event.actorId()));
+        signal(event.planId(), ActivityType.BALANCES_CHANGED, null, people.get(event.actorId()));
+    }
+
+    @ApplicationModuleListener
     void on(SettlementChangedEvent event) {
         Map<UUID, UserSummary> people = people(event.actorId(), event.fromUser(), event.toUser());
         String from = name(people, event.fromUser());
@@ -70,6 +93,21 @@ public class ChatEventListener {
         if ("CONFIRMED".equals(event.status())) {
             signal(event.planId(), ActivityType.BALANCES_CHANGED, null, actor);
         }
+    }
+
+    @ApplicationModuleListener
+    void on(ItineraryEventCreated event) {
+        Map<UUID, UserSummary> people = people(event.actorId());
+        system.write(event.planId(), "event-created:" + event.eventId(),
+                name(people, event.actorId()) + " added “" + event.title() + "” to the itinerary", ChatRefType.EVENT,
+                event.eventId());
+        signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(), people.get(event.actorId()));
+    }
+
+    @ApplicationModuleListener
+    void on(ItineraryEventChanged event) {
+        signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(),
+                people(event.actorId()).get(event.actorId()));
     }
 
     @ApplicationModuleListener

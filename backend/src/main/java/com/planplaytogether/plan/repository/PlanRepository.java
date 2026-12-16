@@ -32,11 +32,15 @@ public interface PlanRepository extends JpaRepository<Plan, UUID> {
 
     /**
      * Sets the cover of a plan created in this transaction, without bumping {@code version}: a new plan starts at
-     * version 0 whether or not it has a cover. Edits go through the entity ({@code Plan.changeCover}).
+     * version 0 whether or not it has a cover. Edits go through the entity ({@code Plan.changeCover}). Clears the
+     * persistence context, so a stale {@code Plan} (cover still null) can never be written back.
+     *
+     * @return the number of rows updated: 1, or 0 when the plan was already edited
      */
-    @Modifying
-    @Query(value = "UPDATE plans SET cover_media_id = :coverMediaId WHERE id = :planId", nativeQuery = true)
-    void setInitialCover(UUID planId, UUID coverMediaId);
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE plans SET cover_media_id = :coverMediaId WHERE id = :planId AND version = 0",
+            nativeQuery = true)
+    int setInitialCover(UUID planId, UUID coverMediaId);
 
     /** {@code FOR SHARE}: content writes in other modules wait for plan edits, membership changes and deletion. */
     @Query(value = "SELECT id FROM plans WHERE id = :id FOR SHARE", nativeQuery = true)
