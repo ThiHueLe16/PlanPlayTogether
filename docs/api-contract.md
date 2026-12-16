@@ -75,10 +75,13 @@ Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier pe
 - **Identifiers.** `EMAIL`: trimmed and lower-cased. `SMS`: E.164 after removing spaces, `-`, `.`, `(`, `)` (`"+49 151 1234-5678"` → `"+4915112345678"`).
   Anything else → `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "identifier"`. The account is created on the
   first successful verify (`isNewUser: true`); `otp/request` answers the same whether or not an account exists.
-- **`otp/request`:** a new request closes the identifier's earlier challenges — only the newest code and link work
-  (older ones answer `410 OTP_EXPIRED`). Errors: 4th send within the window → `429 RATE_LIMITED` with `Retry-After`
+- **`otp/request`:** a new request, once its code was sent, closes the identifier's earlier challenges — only the
+  newest code and link work (older ones answer `410 OTP_EXPIRED`). Errors: 4th send within the window → `429 RATE_LIMITED` with `Retry-After`
   (seconds) and `details.retryAfterSeconds`; `channel: "SMS"` while the server has no SMS provider →
-  `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "channel"` (the app offers email instead).
+  `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "channel"` (the app offers email instead); a number the
+  SMS provider refuses (not a mobile number, unsubscribed, a country we cannot send to) → `400 VALIDATION_FAILED` on
+  `identifier`; the provider failing → `503 SMS_UNAVAILABLE` with `Retry-After: 30` (try again or use email). A
+  failed send uses up the send, and the previous code stays valid.
 - **`otp/verify` errors:** every call, right or wrong, uses one of the 5 attempts. Wrong code or unknown `challengeId` →
   `400 OTP_INVALID` (`details.remainingAttempts` when the challenge exists); code expired or challenge already used (by a
   code or its magic link) → `410 OTP_EXPIRED`; attempts used up → `429 OTP_TOO_MANY_ATTEMPTS` with `Retry-After` = seconds
@@ -513,3 +516,4 @@ The broker runs in-process (one backend node); scaling out needs a STOMP broker 
 | 422 | `EVENT_OUTSIDE_PLAN_DATES` | Event day outside plan dates |
 | 429 | `OTP_TOO_MANY_ATTEMPTS`, `RATE_LIMITED` | `Retry-After` header set |
 | 500 | `INTERNAL_ERROR` | Unexpected; `traceId` for support |
+| 503 | `SMS_UNAVAILABLE` | The SMS provider could not be reached or failed (`otp/request`); offer email |

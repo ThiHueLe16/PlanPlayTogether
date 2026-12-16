@@ -34,11 +34,21 @@ public interface OtpChallengeRepository extends JpaRepository<OtpChallenge, UUID
             where c.id = :id and c.consumedAt is null and c.expiresAt > :now""")
     int consume(UUID id, Instant now);
 
-    /** Closes every still-open challenge of this identifier; called before issuing a new one (only the newest works). */
+    /**
+     * Closes the identifier's still-open challenges issued before {@code newest} (created at {@code issuedAt}); called
+     * once the newest one's code was sent, so only the newest works and a failed send leaves the previous code usable.
+     */
     @Transactional
     @Modifying
     @Query("""
             update OtpChallenge c set c.consumedAt = :now
-            where c.channel = :channel and c.identifier = :identifier and c.consumedAt is null and c.expiresAt > :now""")
-    int closeOpenChallenges(OtpChannel channel, String identifier, Instant now);
+            where c.channel = :channel and c.identifier = :identifier and c.consumedAt is null and c.expiresAt > :now
+              and c.id <> :newest and c.createdAt <= :issuedAt""")
+    int closeEarlierChallenges(OtpChannel channel, String identifier, UUID newest, Instant issuedAt, Instant now);
+
+    /** Closes one challenge (its code could not be sent, so it must never work). */
+    @Transactional
+    @Modifying
+    @Query("update OtpChallenge c set c.consumedAt = :now where c.id = :id and c.consumedAt is null")
+    int close(UUID id, Instant now);
 }

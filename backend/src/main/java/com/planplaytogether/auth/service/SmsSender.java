@@ -1,9 +1,12 @@
 package com.planplaytogether.auth.service;
 
 /**
- * Delivers an SMS. Dev/test use {@link MailCaptureSmsSender}; other profiles get {@link UnavailableSmsSender} until a
- * real provider (e.g. Twilio) is added, so SMS sign-in is refused cleanly while email sign-in keeps working.
- * Implementations must never log the message text (it holds the code).
+ * Delivers an SMS; {@code ppt.sms.provider} picks the implementation: {@code twilio} ({@link TwilioSmsSender}),
+ * {@code mail-capture} (dev/test, {@link MailCaptureSmsSender}) or {@code none} ({@link UnavailableSmsSender}, the
+ * default: SMS sign-in is refused cleanly while email keeps working). Implementations must never log the message text
+ * (it holds the code) or the number.
+ * <p>{@link #send} throws {@link SmsRecipientRejectedException} when the number cannot get an SMS and
+ * {@link SmsDeliveryException} when the provider could not be reached or failed.
  */
 public interface SmsSender {
 

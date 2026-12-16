@@ -12,7 +12,7 @@ proof-of-payment settlements.
 
 ## Commands
 - Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, Garage S3 API: http://localhost:3900, Garage admin UI: http://localhost:3903)
-- Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*` (Swagger: http://localhost:8080/swagger-ui)
+- Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*`; SMS sign-in needs `SMS_PROVIDER=twilio` + `TWILIO_*` (Swagger: http://localhost:8080/swagger-ui)
 - Backend unit tests: `./gradlew test` · integration (Docker needed): `./gradlew integrationTest` · all: `./gradlew check`
 - Single test: `./gradlew test --tests "*SplitCalculatorTest"`
 - iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 16' -quiet`
@@ -43,7 +43,7 @@ proof-of-payment settlements.
 ## Phase 3 progress (branch `phase-3-auth-and-api`)
 Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".
 - **Done:**
-  - auth (OTP/magic link, rotating refresh tokens, error envelope)
+  - auth (OTP/magic link, rotating refresh tokens, error envelope; SMS via Twilio with `ppt.sms.provider`)
   - users (`PATCH /users/me`, handle availability, avatars)
   - plans, members, invites, plan covers (`coverMediaId` / `coverUrl`)
   - plan deletion, restore and `PlanPurgeJob`
@@ -61,7 +61,7 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - Polish: SMS provider, per-IP and invite rate limits, OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+  - Polish: per-IP and invite rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), OTP/refresh-token purge, session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

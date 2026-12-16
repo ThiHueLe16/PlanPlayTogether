@@ -29,6 +29,9 @@ public class OtpChallengeService {
     private final TokenHasher tokenHasher;
     private final OtpChallengeRepository challenges;
     private final EmailOtpSender emailSender;
+    /** {@code Retry-After} of {@code 503 SMS_UNAVAILABLE}. */
+    static final int SMS_RETRY_AFTER_SECONDS = 30;
+
     private final SmsSender smsSender;
     private final OtpProperties properties;
     private final Clock clock;
@@ -61,16 +64,39 @@ public class OtpChallengeService {
         String magicToken = channel == OtpChannel.EMAIL ? secrets.urlSafeToken() : null;
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.ttl());
-        // Only the newest code works: earlier challenges can no longer be guessed at.
-        challenges.closeOpenChallenges(channel, identifier, now);
         OtpChallenge challenge = challenges.save(new OtpChallenge(channel, identifier, codeHasher.hash(code),
                 magicToken == null ? null : tokenHasher.sha256Hex(magicToken), now, expiresAt));
-
-        switch (channel) {
-            case EMAIL -> emailSender.send(identifier, code, magicToken);
-            case SMS -> smsSender.send(identifier, "Your PlanPlayTogether code is %s. It expires in %d minutes. Don't share it."
-                    .formatted(code, properties.ttl().toMinutes()));
+        try {
+            switch (channel) {
+                case EMAIL -> emailSender.send(identifier, code, magicToken);
+                case SMS -> sendSms(identifier, code);
+            }
+        } catch (RuntimeException ex) {
+            // Nobody got this code, so it must never work; the previous code (if any) stays valid.
+            challenges.close(challenge.getId(), clock.instant());
+            throw ex;
         }
+        // Only the newest code works from now on: earlier challenges can no longer be guessed at.
+        challenges.closeEarlierChallenges(channel, identifier, challenge.getId(), now, clock.instant());
         return new IssuedOtpChallenge(challenge.getId(), expiresAt);
+    }
+
+    /**
+     * A refused number → {@code 400 VALIDATION_FAILED} on {@code identifier}; the provider failing →
+     * {@code 503 SMS_UNAVAILABLE} (the app offers email). The send slot stays used either way (it slows SMS pumping
+     * and number probing). The exceptions are neither logged nor chained here on purpose: the sender logged what is
+     * safe to log, and a cause could carry the number.
+     */
+    private void sendSms(String phoneE164, String code) {
+        try {
+            smsSender.send(phoneE164, "Your PlanPlayTogether code is %s. It expires in %d minutes. Don't share it."
+                    .formatted(code, properties.ttl().toMinutes()));
+        } catch (SmsRecipientRejectedException ex) {
+            throw DomainException.invalidField("identifier", "this number can't receive our SMS");
+        } catch (SmsDeliveryException ex) {
+            throw new DomainException(ErrorCode.SMS_UNAVAILABLE,
+                    "We couldn't send the SMS right now. Try again in a moment or use email.",
+                    Map.of(DomainException.RETRY_AFTER_SECONDS, SMS_RETRY_AFTER_SECONDS));
+        }
     }
 }

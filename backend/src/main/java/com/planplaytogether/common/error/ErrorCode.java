@@ -56,7 +56,9 @@ public enum ErrorCode {
     OTP_TOO_MANY_ATTEMPTS(429),
     RATE_LIMITED(429),
 
-    INTERNAL_ERROR(500);
+    INTERNAL_ERROR(500),
+
+    SMS_UNAVAILABLE(503);
 
     private final int httpStatus;
 

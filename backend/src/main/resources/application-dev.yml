@@ -24,6 +24,8 @@ ppt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-bytes-long}
   otp:
     magic-link-base-url: ${MAGIC_LINK_BASE_URL:ppt://auth/verify}   # Debug iOS builds register ppt://
+  sms:
+    provider: ${SMS_PROVIDER:mail-capture}   # SMS shows up in mailpit; SMS_PROVIDER=twilio (+ TWILIO_*) sends for real
   s3:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}     # Garage (docker-compose.yml)
     region: ${S3_REGION:garage}                        # must match s3_region in infra/garage/garage.toml
