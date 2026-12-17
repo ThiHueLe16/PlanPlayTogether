@@ -189,6 +189,40 @@ struct AuthSessionTests {
         #expect(transport.requests(to: "/plans").first.map(Self.bearer) == "Bearer access-1")
     }
 
+    @Test func theFallbackGrantBelongsToTheCurrentSession() async throws {
+        let transport = ScriptedTransport { _ in throw URLError(.timedOut) }
+        let h = harness(transport, store: InMemoryTokenStore(Self.expiringTokens))
+
+        let fallback = try #require(try await h.session.accessToken())
+
+        #expect(fallback.token == "access-1")
+        // A grant tagged with any other generation could not end its own session.
+        #expect(await h.session.endSession(ifCurrent: fallback))
+    }
+
+    @Test func signingInDuringAFailingProactiveRefreshNeverFallsBackToTheOldToken() async throws {
+        let gate = Gate()
+        let transport = ScriptedTransport { request in
+            if Self.isRefresh(request) {
+                await gate.pass()
+                throw URLError(.timedOut)
+            }
+            return ScriptedTransport.reply(200, Self.ok, for: request)
+        }
+        let store = InMemoryTokenStore(Self.expiringTokens)
+        let h = harness(transport, store: store)
+
+        let request = Task { try await h.api.send(Endpoint<Item>(.get, "/plans")) }
+        await gate.waitUntilReached()
+        await h.session.signIn(Self.newSignIn)
+        gate.open()
+
+        await #expect(throws: APIError.sessionChanged) { try await request.value }
+        #expect(transport.requests(to: "/plans").isEmpty)
+        #expect(try await h.session.accessToken()?.token == "access-9")
+        #expect(store.load() == Self.newSignIn)
+    }
+
     // MARK: Keychain failures
 
     @Test func aLockedKeychainIsNotASignOut() async throws {
