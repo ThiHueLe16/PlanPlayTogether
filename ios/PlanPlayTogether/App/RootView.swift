@@ -8,21 +8,36 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The last lifecycle step; each new one waits for it, so a quick background → active can't run out of order.
     @State private var lifecycle: Task<Void, Never>?
+    /// A sign-in link the app was opened with, kept until the sign-in screen can take it (e.g. after launching).
+    @State private var magicLinkToken: String?
 
     var body: some View {
         Group {
             switch container.coordinator.root {
             case .launching:
                 LaunchView()
-            // The Auth feature (sign-in, profile setup) and the plans home replace these placeholders.
             case .signedOut:
-                ContentUnavailableView("Sign in", systemImage: "person.crop.circle",
-                                       description: Text("Sign-in arrives with the Auth feature."))
+                AuthFlowView(repository: container.authRepository, magicLinkToken: $magicLinkToken) { result in
+                    await container.coordinator.didSignIn(result.tokens, profileComplete: result.profile.profileComplete)
+                }
             case .needsProfile:
-                ContentUnavailableView("Set up your profile", systemImage: "person.text.rectangle")
+                ProfileSetupView(viewModel: ProfileSetupViewModel(
+                    repository: container.profileSetupRepository, uploader: container.mediaUploader,
+                    onComplete: { container.coordinator.didCompleteProfile() },
+                    onSignOut: { await container.coordinator.signOut() }))
             case .signedIn:
-                ContentUnavailableView("Your plans", systemImage: "map")
+                HomePlaceholderView(onSignOut: { await container.coordinator.signOut() })
             }
+        }
+        .onChange(of: container.coordinator.root) { _, root in
+            // A link that arrived while launching is moot once a stored session was restored.
+            if root == .signedIn || root == .needsProfile { magicLinkToken = nil }
+        }
+        .onOpenURL { url in
+            // Only someone signing in needs the link; when already signed in it is ignored.
+            guard let token = MagicLink.token(from: url),
+                  [.launching, .signedOut].contains(container.coordinator.root) else { return }
+            magicLinkToken = token
         }
         .task { await container.coordinator.start() }
         // A launch before the first unlock can't read the Keychain yet: try again once it can.

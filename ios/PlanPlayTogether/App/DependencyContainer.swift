@@ -10,6 +10,8 @@ final class DependencyContainer {
     let apiClient: APIClient
     let webSocket: WebSocketClient
     let mediaUploader: any MediaUploader
+    let authRepository: any AuthRepository
+    let profileSetupRepository: any ProfileSetupRepository
 
     init(
         config: AppConfig,
@@ -18,22 +20,30 @@ final class DependencyContainer {
         webSocketConnector: any WebSocketConnector = URLSessionWebSocketConnector()
     ) {
         let session = AuthSession(store: tokenStore, baseURL: config.apiBaseURL, transport: transport)
-        // The coordinator and the socket call each other; the box breaks the init cycle.
+        // The coordinator, the socket and the API client call each other; the box breaks the init cycle.
         let coordinatorBox = WeakBox<AppCoordinator>()
         let webSocket = WebSocketClient(
             url: config.webSocketURL, session: session, connector: webSocketConnector,
             onSessionEnded: { await coordinatorBox.value?.sessionEnded() })
-        let coordinator = AppCoordinator(session: session, onSignedOut: { await webSocket.stop() })
+        let apiClient = APIClient(
+            baseURL: config.apiBaseURL, transport: transport, session: session,
+            onSessionEnded: { await coordinatorBox.value?.sessionEnded() })
+        let authRepository = LiveAuthRepository(api: apiClient)
+        let profileSetupRepository = LiveProfileSetupRepository(api: apiClient)
+        let coordinator = AppCoordinator(
+            session: session,
+            onSignedOut: { await webSocket.stop() },
+            revokeSession: { refreshToken in await authRepository.logout(refreshToken: refreshToken) },
+            profileComplete: { try? await profileSetupRepository.loadProfile().profileComplete })
         coordinatorBox.value = coordinator
         self.config = config
         self.session = session
         self.coordinator = coordinator
         self.webSocket = webSocket
-        let apiClient = APIClient(
-            baseURL: config.apiBaseURL, transport: transport, session: session,
-            onSessionEnded: { await coordinator.sessionEnded() })
         self.apiClient = apiClient
         self.mediaUploader = LiveMediaUploader(api: apiClient)
+        self.authRepository = authRepository
+        self.profileSetupRepository = profileSetupRepository
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.

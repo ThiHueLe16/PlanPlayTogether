@@ -223,6 +223,19 @@ struct AuthSessionTests {
         #expect(store.load() == Self.newSignIn)
     }
 
+    @Test func signOutHandsBackTheDroppedRefreshToken() async throws {
+        let h = harness(ScriptedTransport { ScriptedTransport.reply(200, Self.ok, for: $0) },
+                        store: InMemoryTokenStore(Self.oldTokens))
+        #expect(await h.session.signOut() == "refresh-1")
+        #expect(await h.session.signOut() == nil)
+    }
+
+    @Test func signOutWithAnUnreadableKeychainHasNoTokenToRevoke() async throws {
+        let store = FailingTokenStore(Self.oldTokens, failLoad: true)
+        let h = harness(ScriptedTransport { ScriptedTransport.reply(200, Self.ok, for: $0) }, store: store)
+        #expect(await h.session.signOut() == nil)
+    }
+
     // MARK: Keychain failures
 
     @Test func aLockedKeychainIsNotASignOut() async throws {

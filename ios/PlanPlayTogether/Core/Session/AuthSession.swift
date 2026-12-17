@@ -58,8 +58,14 @@ actor AuthSession {
         startGeneration(with: newTokens)
     }
 
-    func signOut() {
+    /// Ends the session on this device and returns its refresh token, so the caller can revoke it on the server
+    /// (`POST /auth/logout`); `nil` when there was no session (or the Keychain could not be read).
+    @discardableResult
+    func signOut() -> String? {
+        try? loadIfNeeded()
+        let refreshToken = tokens?.refreshToken
         startGeneration(with: nil)
+        return refreshToken
     }
 
     /// Ends the session only if `grant` belongs to it; a stale `401` from before a new sign-in returns `false`.
