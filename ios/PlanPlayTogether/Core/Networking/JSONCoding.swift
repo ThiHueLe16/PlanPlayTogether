@@ -5,6 +5,8 @@ import Foundation
 enum JSONCoding {
     static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
+        // Stable bytes: the server hashes (idem) bodies, so an unchanged retry must encode identically.
+        encoder.outputFormatting = .sortedKeys
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
             try container.encode(date.formatted(.iso8601))

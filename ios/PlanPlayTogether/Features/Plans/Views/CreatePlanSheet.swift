@@ -160,5 +160,6 @@ struct CreatePlanSheet: View {
 
 #Preview {
     CreatePlanSheet(viewModel: CreatePlanViewModel(
-        repository: PreviewPlansRepository(), uploader: PreviewMediaUploader(), onCreated: { _ in }))
+        repository: PreviewPlansRepository(), uploader: PreviewMediaUploader(), onCreated: { _ in },
+        onAlreadyCreated: {}))
 }

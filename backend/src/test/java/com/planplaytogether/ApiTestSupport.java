@@ -81,12 +81,27 @@ public abstract class ApiTestSupport {
     }
 
     protected UUID createPlan(TestUser owner, String title) throws Exception {
-        String body = postAs(owner, "/api/v1/plans", """
+        String body = createPlanRequest(owner, """
                 {"title":"%s","destination":"Munich","startDate":"2026-12-12","endDate":"2026-12-14","currency":"EUR"}
                 """.formatted(title))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return UUID.fromString(JsonPath.read(body, "$.id"));
+    }
+
+    /** {@code POST /plans} (idem) with a fresh {@code Idempotency-Key}. */
+    protected ResultActions createPlanRequest(TestUser user, String json) throws Exception {
+        return createPlanRequest(user, json, UUID.randomUUID().toString());
+    }
+
+    /** {@code POST /plans} with the given key, or none when {@code idempotencyKey} is {@code null}. */
+    protected ResultActions createPlanRequest(TestUser user, String json, String idempotencyKey) throws Exception {
+        var request = post("/api/v1/plans").header("Authorization", "Bearer " + user.token())
+                .contentType(MediaType.APPLICATION_JSON).content(json);
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return mvc.perform(request);
     }
 
     protected CreatedInvite createInvite(TestUser creator, UUID planId, Integer maxUses) throws Exception {

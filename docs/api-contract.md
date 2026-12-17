@@ -169,7 +169,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | Method & path | Who | Request | Response |
 |---|---|---|---|
 | `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
-| `POST /plans` | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
+| `POST /plans` **(idem)** | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
 | `GET /plans/{planId}` | member | – | `PlanDetail` |
 | `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` (`coverMediaId`: id / `null` / absent, see **Cover**) | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
 | `GET /plans/{planId}/deletion-preview` | OWNER | – | `{"eventCount", "photoCount", "expenseCount", "messageCount", "openBalances": [{"from": UserSummary, "to": UserSummary, "amount": Money}]}` |
@@ -191,6 +191,11 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   `description` sent as `null` or blank are cleared; `title`, `startDate`, `endDate`, `currency` cannot be cleared.
   `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
   allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
+- **`POST /plans`** is **(idem)** (§1): a create whose answer was lost is retried with the same key and gets the
+  same plan back instead of a second one. A retry with the same key but a changed body answers
+  `422 IDEMPOTENCY_KEY_REUSED`, which means the first create succeeded (reload the plan list). A replayed
+  `PlanDetail` is a snapshot from the first create: `version`, `myRole`, `unreadCount`, `myNetBalance` and `coverUrl`
+  may be out of date and the plan may have been deleted since — reload it with `GET /plans/{planId}`.
 - **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
   `unreadCount`: chat messages newer than my read marker (§9) and my (latest) join, not sent by me and not SYSTEM messages about my own membership; capped at 100 (show "99+").
 - **Cover.** `coverMediaId` is a `PLAN_COVER` upload (§5) of the caller: on create, or in `PATCH` by the OWNER (an id

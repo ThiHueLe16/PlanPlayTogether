@@ -5,8 +5,8 @@ struct LivePlansRepository: PlansRepository {
         try await api.send(PlanEndpoints.plans(page))
     }
 
-    func createPlan(_ body: CreatePlanBody) async throws(APIError) -> PlanDetail {
-        try await api.send(PlanEndpoints.create(body))
+    func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail {
+        try await api.send(PlanEndpoints.create(body, idempotencyKey: idempotencyKey))
     }
 
     func plan(id: String) async throws(APIError) -> PlanDetail {

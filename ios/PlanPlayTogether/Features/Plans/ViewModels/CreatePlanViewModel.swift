@@ -20,6 +20,9 @@ final class CreatePlanViewModel {
     @ObservationIgnored private let repository: any PlansRepository
     @ObservationIgnored private let uploader: any MediaUploader
     @ObservationIgnored private let onCreated: @MainActor (PlanDetail) async -> Void
+    @ObservationIgnored private let onAlreadyCreated: @MainActor () async -> Void
+    /// One per form: every retry of this create sends it, so a lost answer never makes a second plan.
+    @ObservationIgnored private let idempotencyKey: IdempotencyKey
     /// Uploaded but not attached: a retry attaches it instead of uploading again.
     @ObservationIgnored private var uploadedCoverId: String?
 
@@ -28,11 +31,15 @@ final class CreatePlanViewModel {
         uploader: any MediaUploader,
         today: CalendarDate = CalendarDate(Date()),
         locale: Locale = .current,
-        onCreated: @escaping @MainActor (PlanDetail) async -> Void
+        idempotencyKey: IdempotencyKey = IdempotencyKey(),
+        onCreated: @escaping @MainActor (PlanDetail) async -> Void,
+        onAlreadyCreated: @escaping @MainActor () async -> Void
     ) {
         self.repository = repository
         self.uploader = uploader
         self.onCreated = onCreated
+        self.onAlreadyCreated = onAlreadyCreated
+        self.idempotencyKey = idempotencyKey
         let localCurrency = locale.currency?.identifier
         draft = PlanDraft(
             startDate: today,
@@ -90,9 +97,12 @@ final class CreatePlanViewModel {
         }
         guard let body = draft.body(coverMediaId: coverId) else { return }
         do {
-            let plan = try await repository.createPlan(body)
+            let plan = try await repository.createPlan(body, idempotencyKey: idempotencyKey)
             uploadedCoverId = nil
             await onCreated(plan)
+        } catch where error.code == .idempotencyKeyReused {
+            // An earlier try of this form did create the plan (its answer was lost), then the form changed.
+            await onAlreadyCreated()
         } catch {
             show(error)
         }

@@ -6,7 +6,7 @@ struct PreviewPlansRepository: PlansRepository {
         CursorPage(items: plans, nextCursor: nil)
     }
 
-    func createPlan(_ body: CreatePlanBody) async throws(APIError) -> PlanDetail {
+    func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail {
         PlanFixtures.lisbonDetail
     }
 

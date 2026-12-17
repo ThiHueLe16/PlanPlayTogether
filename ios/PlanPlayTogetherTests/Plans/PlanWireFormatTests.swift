@@ -40,11 +40,13 @@ struct PlanWireFormatTests {
         var draft = PlanDraft(startDate: CalendarDate("2026-12-12")!, endDate: CalendarDate("2026-12-13")!, currency: "EUR")
         draft.title = "Lisbon"
 
-        let plan = try await LivePlansRepository(api: api(transport)).createPlan(try #require(draft.body()))
+        let plan = try await LivePlansRepository(api: api(transport))
+            .createPlan(try #require(draft.body()), idempotencyKey: IdempotencyKey("key-1"))
 
         #expect(plan.myRole == .owner)
         #expect(plan.days.count == 2)
         #expect(plan.summary.id == "p-1")
+        #expect(transport.requests.first?.value(forHTTPHeaderField: "Idempotency-Key") == "key-1")
         let body = try #require(transport.requests.first.flatMap(Self.json))
         #expect(Set(body.keys) == ["title", "startDate", "endDate", "currency"])
         #expect(body["startDate"] as? String == "2026-12-12")

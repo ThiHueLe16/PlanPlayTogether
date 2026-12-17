@@ -15,7 +15,7 @@ struct CreatePlanViewModelTests {
         let created = created
         return CreatePlanViewModel(
             repository: repository, uploader: uploader, today: Self.today, locale: locale,
-            onCreated: { created.add($0) })
+            onCreated: { created.add($0) }, onAlreadyCreated: {})
     }
 
     @Test func startsTodayInTheLocalesCurrency() {
@@ -104,6 +104,44 @@ struct CreatePlanViewModelTests {
         #expect(uploader.kinds == [.planCover])
         #expect(repository.calls.created.map(\.coverMediaId) == ["m1", "m1"])
         #expect(created.plans.count == 1)
+        // The retry is the same create: the server replays it if the first one went through.
+        let keys = repository.calls.createKeys
+        #expect(keys.count == 2 && keys[0] == keys[1])
+    }
+
+    @Test func aChangedRetryOfAPlanAlreadyCreatedClosesTheForm() async {
+        let calls = CallCounter()
+        let repository = MockPlansRepository(onCreate: { _ throws(APIError) in
+            calls.increment()
+            if calls.value == 1 { throw .transport(.networkConnectionLost) } // the server did create it
+            throw ServerErrors.make(.idempotencyKeyReused, status: 422)
+        })
+        let alreadyCreated = CallCounter()
+        let viewModel = CreatePlanViewModel(
+            repository: repository, uploader: MockMediaUploader(), today: Self.today, locale: Locale(identifier: "de_DE"),
+            onCreated: { _ in }, onAlreadyCreated: { alreadyCreated.increment() })
+        viewModel.draft.title = "Lisbon"
+
+        await viewModel.save()
+        viewModel.draft.title = "Lisbon trip"
+        await viewModel.save()
+
+        #expect(alreadyCreated.value == 1)
+        #expect(calls.value == 2)
+        #expect(repository.calls.createKeys.count == 2)
+        #expect(repository.calls.createKeys[0] == repository.calls.createKeys[1])
+    }
+
+    @Test func everyFormHasItsOwnKey() async {
+        let repository = MockPlansRepository()
+        for _ in 0..<2 {
+            let viewModel = makeViewModel(repository)
+            viewModel.draft.title = "Lisbon"
+            await viewModel.save()
+        }
+
+        let keys = repository.calls.createKeys
+        #expect(keys.count == 2 && keys[0] != keys[1])
     }
 
     @Test func anUnusableCoverIsUploadedAgain() async {
@@ -123,6 +161,29 @@ struct CreatePlanViewModelTests {
         await viewModel.save()
 
         #expect(repository.calls.created.map(\.coverMediaId) == ["m1", "m2"])
+        // The failed create stored nothing, so the same key with the new cover is a first try, not a reuse.
+        let keys = repository.calls.createKeys
+        #expect(keys.count == 2 && keys[0] == keys[1])
+    }
+
+    @Test func aCreateStillRunningIsRetriedWithTheSameKey() async {
+        let calls = CallCounter()
+        let repository = MockPlansRepository(onCreate: { _ throws(APIError) in
+            calls.increment()
+            if calls.value == 1 { throw ServerErrors.make(.requestInProgress, status: 409) }
+            return PlanFixtures.lisbonDetail
+        })
+        let viewModel = makeViewModel(repository)
+        viewModel.draft.title = "Lisbon"
+
+        await viewModel.save()
+        #expect(viewModel.saveProblem != nil)
+        #expect(created.plans.isEmpty)
+        await viewModel.save()
+
+        #expect(created.plans.count == 1)
+        let keys = repository.calls.createKeys
+        #expect(keys.count == 2 && keys[0] == keys[1])
     }
 
     @Test func aFailedCoverUploadCreatesNothing() async {

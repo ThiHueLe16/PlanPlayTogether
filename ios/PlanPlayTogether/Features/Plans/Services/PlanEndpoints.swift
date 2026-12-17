@@ -6,8 +6,9 @@ enum PlanEndpoints {
         Endpoint(.get, "/plans", query: page.queryItems)
     }
 
-    static func create(_ body: CreatePlanBody) -> Endpoint<PlanDetail> {
-        Endpoint(.post, "/plans", body: body)
+    /// (idem): one key per create form, reused for every retry.
+    static func create(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) -> Endpoint<PlanDetail> {
+        Endpoint(.post, "/plans", body: body, idempotencyKey: idempotencyKey)
     }
 
     static func detail(planId: String) -> Endpoint<PlanDetail> {

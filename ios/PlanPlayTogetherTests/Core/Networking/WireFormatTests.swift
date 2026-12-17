@@ -3,6 +3,20 @@ import Testing
 @testable import PlanPlayTogether
 
 struct WireFormatTests {
+    /// (idem) bodies are hashed byte for byte by the server: the same body must always encode the same.
+    @Test func encodingIsStableForIdempotentRetries() throws {
+        let body = CreatePlanBody(
+            title: "Lisbon", description: "Trams", destination: "Lisbon", startDate: CalendarDate("2026-12-12")!,
+            endDate: CalendarDate("2026-12-14")!, currency: "EUR", coverMediaId: "m-1")
+        let encoder = JSONCoding.encoder()
+        let first = try encoder.encode(body)
+        for _ in 0..<20 {
+            #expect(try JSONCoding.encoder().encode(body) == first)
+        }
+        let text = String(decoding: first, as: UTF8.self)
+        #expect(text.hasPrefix(#"{"coverMediaId""#))
+    }
+
     private struct Stamped: Codable, Equatable {
         let at: Date
     }

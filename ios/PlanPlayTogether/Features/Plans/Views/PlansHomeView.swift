@@ -18,6 +18,7 @@ struct PlansHomeView: View {
     @State private var path: [PlanRoute] = []
     @State private var sheet: Sheet?
     @State private var isConfirmingSignOut = false
+    @State private var isShowingAlreadyCreated = false
     /// An invite link the app was opened with; taken as soon as it is shown.
     @Binding var pendingInvite: InviteReference?
 
@@ -73,7 +74,12 @@ struct PlansHomeView: View {
             switch sheet {
             case .create:
                 CreatePlanSheet(viewModel: CreatePlanViewModel(
-                    repository: plansRepository, uploader: uploader, onCreated: { await open($0) }))
+                    repository: plansRepository, uploader: uploader, onCreated: { await open($0) },
+                    onAlreadyCreated: {
+                        self.sheet = nil
+                        isShowingAlreadyCreated = true
+                        await list.load()
+                    }))
             case .join(let reference):
                 JoinPlanSheet(viewModel: JoinPlanViewModel(
                     repository: invitesRepository, reference: reference, onJoined: { await open($0) }))
@@ -82,6 +88,11 @@ struct PlansHomeView: View {
         .onChange(of: pendingInvite, initial: true) {
             // While another sheet is up (a plan half-created), the invite waits until it is closed.
             if sheet == nil { showPendingInvite() }
+        }
+        .alert("Your plan was already created", isPresented: $isShowingAlreadyCreated) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("An earlier try went through before the connection dropped, so changes made after it weren't saved. You'll find the plan in your list.")
         }
         .confirmationDialog("Sign out?", isPresented: $isConfirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await onSignOut() } }

@@ -11,6 +11,7 @@ final class MockPlansRepository: PlansRepository {
     struct Log: Sendable {
         var pages: [PageRequest] = []
         var created: [CreatePlanBody] = []
+        var createKeys: [IdempotencyKey] = []
         var planLoads = 0
         var memberLoads = 0
     }
@@ -40,8 +41,11 @@ final class MockPlansRepository: PlansRepository {
         return try await onPage(page)
     }
 
-    func createPlan(_ body: CreatePlanBody) async throws(APIError) -> PlanDetail {
-        log.withLock { $0.created.append(body) }
+    func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail {
+        log.withLock {
+            $0.created.append(body)
+            $0.createKeys.append(idempotencyKey)
+        }
         return try await onCreate(body)
     }
 

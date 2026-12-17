@@ -3,7 +3,8 @@ protocol PlansRepository: Sendable {
     /// My ACTIVE plans, newest joined first.
     func plans(_ page: PageRequest) async throws(APIError) -> CursorPage<PlanSummary>
 
-    func createPlan(_ body: CreatePlanBody) async throws(APIError) -> PlanDetail
+    /// Retried with the same `idempotencyKey`, a create whose answer was lost returns the same plan.
+    func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail
 
     func plan(id: String) async throws(APIError) -> PlanDetail
 

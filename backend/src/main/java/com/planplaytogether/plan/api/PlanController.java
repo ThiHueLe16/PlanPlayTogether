@@ -1,5 +1,6 @@
 package com.planplaytogether.plan.api;
 
+import com.planplaytogether.common.idempotency.Idempotent;
 import com.planplaytogether.common.pagination.CursorPage;
 import com.planplaytogether.common.security.CurrentUser;
 import com.planplaytogether.plan.api.dto.CreatePlanRequest;
@@ -44,6 +45,7 @@ public class PlanController {
     }
 
     @PostMapping
+    @Idempotent
     @ResponseStatus(HttpStatus.CREATED)
     public PlanDetailView create(@AuthenticationPrincipal CurrentUser currentUser,
             @Valid @RequestBody CreatePlanRequest request) {
