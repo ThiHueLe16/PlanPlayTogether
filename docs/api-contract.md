@@ -472,7 +472,9 @@ Heartbeats: the server offers 10 s / 10 s.
 | server → client | `/user/queue/errors` | error envelope: a refused message (`details.clientMsgId`; the connection stays open), or `NOT_PLAN_MEMBER` with `details.planId` when my subscriptions to a plan were dropped |
 
 SUBSCRIBE to `/topic/plans/{planId}/messages|activity` is allowed only for ACTIVE members; besides those only
-`/user/queue/errors`. On `PLAN_DELETED`, or when the caller leaves or is removed, the server drops their subscriptions
+`/user/queue/errors`. `{planId}` is the lower-case UUID (the server broadcasts to that spelling; destinations match
+exactly). The broker sends no RECEIPT for SUBSCRIBE; a SUBSCRIBE carrying a `receipt` header that is refused gets
+that value back as the ERROR's `receipt-id`, so the client knows which subscription to drop. On `PLAN_DELETED`, or when the caller leaves or is removed, the server drops their subscriptions
 to that plan (and says so on `/user/queue/errors`); the connection stays open for other plans.
 Activity signals (`entityId` = the changed entity):
 - `EXPENSE_CHANGED` — an expense was added, edited or deleted (`entityId` = the expense). With

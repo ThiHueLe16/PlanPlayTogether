@@ -6,6 +6,8 @@ struct RootView: View {
     let container: DependencyContainer
 
     @Environment(\.scenePhase) private var scenePhase
+    /// The last lifecycle step; each new one waits for it, so a quick background → active can't run out of order.
+    @State private var lifecycle: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -28,9 +30,27 @@ struct RootView: View {
             Task { await container.coordinator.start() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await container.coordinator.start() }
+            switch phase {
+            case .active:
+                runInOrder {
+                    await container.coordinator.start()
+                    await container.webSocket.resume()
+                }
+            case .background:
+                runInOrder { await container.webSocket.suspend() }
+            default:
+                break
             }
+        }
+    }
+}
+
+extension RootView {
+    private func runInOrder(_ step: @escaping @MainActor () async -> Void) {
+        let previous = lifecycle
+        lifecycle = Task {
+            await previous?.value
+            await step()
         }
     }
 }

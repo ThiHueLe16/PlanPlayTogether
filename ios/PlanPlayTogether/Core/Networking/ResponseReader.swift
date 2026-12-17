@@ -27,15 +27,26 @@ struct ResponseReader: Sendable {
 
     func error(data: Data, response: HTTPURLResponse) -> APIError {
         let headerTraceId = response.value(forHTTPHeaderField: "X-Trace-Id")
-        guard let envelope = try? JSONCoding.decoder().decode(Envelope.self, from: data) else {
+        guard let server = serverError(
+            envelope: data, status: response.statusCode, fallbackTraceId: headerTraceId,
+            retryAfterSeconds: RetryAfter.seconds(from: response.value(forHTTPHeaderField: "Retry-After")))
+        else {
             return .unexpectedStatus(response.statusCode, traceId: headerTraceId)
         }
-        return .server(APIServerError(
-            status: response.statusCode,
+        return .server(server)
+    }
+
+    /// The error envelope in `data`, or `nil` if it is not one. Also used for STOMP ERROR frame bodies.
+    func serverError(
+        envelope data: Data, status: Int, fallbackTraceId: String? = nil, retryAfterSeconds: Int? = nil
+    ) -> APIServerError? {
+        guard let envelope = try? JSONCoding.decoder().decode(Envelope.self, from: data) else { return nil }
+        return APIServerError(
+            status: status,
             code: envelope.code,
             message: envelope.message,
             details: envelope.details,
-            traceId: envelope.traceId ?? headerTraceId,
-            retryAfterSeconds: RetryAfter.seconds(from: response.value(forHTTPHeaderField: "Retry-After"))))
+            traceId: envelope.traceId ?? fallbackTraceId,
+            retryAfterSeconds: retryAfterSeconds)
     }
 }

@@ -8,17 +8,26 @@ final class DependencyContainer {
     let session: AuthSession
     let coordinator: AppCoordinator
     let apiClient: APIClient
+    let webSocket: WebSocketClient
 
     init(
         config: AppConfig,
         tokenStore: any TokenStore = KeychainTokenStore(),
-        transport: any HTTPTransport = URLSessionTransport()
+        transport: any HTTPTransport = URLSessionTransport(),
+        webSocketConnector: any WebSocketConnector = URLSessionWebSocketConnector()
     ) {
         let session = AuthSession(store: tokenStore, baseURL: config.apiBaseURL, transport: transport)
-        let coordinator = AppCoordinator(session: session)
+        // The coordinator and the socket call each other; the box breaks the init cycle.
+        let coordinatorBox = WeakBox<AppCoordinator>()
+        let webSocket = WebSocketClient(
+            url: config.webSocketURL, session: session, connector: webSocketConnector,
+            onSessionEnded: { await coordinatorBox.value?.sessionEnded() })
+        let coordinator = AppCoordinator(session: session, onSignedOut: { await webSocket.stop() })
+        coordinatorBox.value = coordinator
         self.config = config
         self.session = session
         self.coordinator = coordinator
+        self.webSocket = webSocket
         self.apiClient = APIClient(
             baseURL: config.apiBaseURL, transport: transport, session: session,
             onSessionEnded: { await coordinator.sessionEnded() })
@@ -31,6 +40,7 @@ final class DependencyContainer {
                 apiBaseURL: URL(string: "http://localhost:8080/api/v1")!,
                 webSocketURL: URL(string: "ws://localhost:8080/ws")!),
             tokenStore: InMemoryTokenStore(tokens),
-            transport: OfflineTransport())
+            transport: OfflineTransport(),
+            webSocketConnector: OfflineWebSocketConnector())
     }
 }

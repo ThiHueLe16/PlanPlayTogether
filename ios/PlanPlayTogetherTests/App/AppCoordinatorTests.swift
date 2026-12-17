@@ -47,6 +47,23 @@ struct AppCoordinatorTests {
         #expect(store.load() == nil)
     }
 
+    @Test func signingOutOrLosingTheSessionTearsDownTheUsersConnections() async {
+        let signedOut = CallCounter()
+        let store = InMemoryTokenStore(tokens)
+        let session = AuthSession(store: store) { _ throws(APIError) in throw .sessionEnded }
+        let coordinator = AppCoordinator(session: session, onSignedOut: { signedOut.increment() })
+        await coordinator.start()
+
+        await coordinator.signOut()
+        #expect(signedOut.value == 1)
+
+        await coordinator.didSignIn(tokens, profileComplete: true)
+        await session.signOut()
+        await coordinator.sessionEnded()
+        #expect(signedOut.value == 2)
+        #expect(coordinator.root == .signedOut)
+    }
+
     @Test func aLockedKeychainKeepsLaunchingUntilItCanBeRead() async {
         let store = FailingTokenStore(tokens, failLoad: true)
         let coordinator = makeCoordinator(store)

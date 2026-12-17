@@ -16,9 +16,12 @@ final class AppCoordinator {
     private(set) var root: Root = .launching
 
     @ObservationIgnored private let session: AuthSession
+    /// Tears down what belongs to the signed-in user (the realtime socket) whenever the app moves to signed out.
+    @ObservationIgnored private let onSignedOut: @Sendable () async -> Void
 
-    init(session: AuthSession) {
+    init(session: AuthSession, onSignedOut: @escaping @Sendable () async -> Void = {}) {
         self.session = session
+        self.onSignedOut = onSignedOut
     }
 
     /// Restores the session on launch. If the Keychain can't be read yet it stays `.launching`; call again when
@@ -49,6 +52,7 @@ final class AppCoordinator {
     func signOut() async {
         await session.signOut()
         root = .signedOut
+        await onSignedOut()
     }
 
     /// The server ended the session (`APIClient.onSessionEnded`); `AuthSession` already dropped the tokens.
@@ -56,6 +60,7 @@ final class AppCoordinator {
     func sessionEnded() async {
         if (try? await session.restore()) == false {
             root = .signedOut
+            await onSignedOut()
         }
     }
 }
