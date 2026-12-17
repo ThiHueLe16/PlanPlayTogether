@@ -2,21 +2,22 @@ import SwiftUI
 
 @main
 struct PlanPlayTogetherApp: App {
-    private let config: AppConfig
+    @State private var container: DependencyContainer
 
     init() {
         // A missing or malformed URL is a build-configuration bug, so fail loudly at launch.
+        let config: AppConfig
         do {
             config = try AppConfig(bundle: .main)
         } catch {
             fatalError("Invalid app configuration: \(error)")
         }
+        _container = State(initialValue: DependencyContainer(config: config))
     }
 
     var body: some Scene {
         WindowGroup {
-            // Phase 4 replaces this with AppCoordinator-driven navigation.
-            BootstrapView(config: config)
+            RootView(container: container)
         }
     }
 }

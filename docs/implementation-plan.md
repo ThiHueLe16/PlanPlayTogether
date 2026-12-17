@@ -98,6 +98,11 @@ Order: auth → user → plan/invite → media → itinerary → expense/settlem
 ### Phase 4 — iOS
 Universal Links for invite + magic links in Release (apple-app-site-association, Associated Domains entitlement) — `ppt://` stays Debug-only. Core (APIClient with token refresh actor, Keychain, WebSocketClient STOMP over `URLSessionWebSocketTask`, MediaUploader, design system) → Auth → Plans → PlanWorkspace → Itinerary → Chat → Settlements → deep links & push.
 
+Phase 4 status (branch `phase-4-ios`):
+- **Done — Core:** Money (`Money`, `CurrencyMinorUnits` mirror, `MoneyFormatter`, strict locale-aware `MoneyParser`, `ExchangeRate` with a strict wire format); Networking (`APIClient`, `Endpoint`, error envelope → `APIError`, `CursorPage`/`PageRequest`, `IdempotencyKey`); Session (`AuthSession` actor: the only token writer, single-flight refresh, generations so a stale refresh/401 never touches a newer sign-in, locked Keychain ≠ signed out, failed Keychain writes retried; `KeychainTokenStore`); DesignSystem (`MoneyText`, `BalanceTone`, `AsyncState`/`AsyncStateView`, `ErrorPresentation`); `DependencyContainer` + `AppCoordinator` + `RootView`.
+- **Follow-ups:** (contract) a lost refresh answer (timeout after the server rotated) makes the next refresh reuse a rotated token and end the session — consider a short server-side grace window that replays the latest rotation; Arabic-Indic digits / `٫` in `MoneyParser` (rejected today).
+- **Next:** STOMP `WebSocketClient`, `MediaUploader`, then the Auth feature.
+
 ### Phase 5 — Hardening (after review)
 APNs push, offline cache (SwiftData read cache), accessibility pass, localization (EN/DE/VI), CI (GitHub Actions: gradle test + xcodebuild test).
 
