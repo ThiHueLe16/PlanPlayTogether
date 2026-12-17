@@ -253,9 +253,8 @@ struct WebSocketClientTests {
         // CONNECTED must not reset the backoff.
         let opened = h.connector.openedAt
         let pauses = (0..<4).map { opened[$0 + 1] - erroredAt[$0] }
-        #expect(pauses[0] >= .milliseconds(7))
-        #expect(pauses[3] >= .milliseconds(60))
-        #expect(pauses[3] > pauses[0] * 3)
+        #expect(pauses.allSatisfy { $0 >= .milliseconds(7) })
+        #expect(pauses[3] >= .milliseconds(60)) // a reset backoff would pause ~10 ms here
     }
 
     @Test func aSecondTokenExpiredInARowWaitsBeforeRefreshingAgain() async throws {

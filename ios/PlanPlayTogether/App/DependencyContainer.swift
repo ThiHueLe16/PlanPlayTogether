@@ -9,6 +9,7 @@ final class DependencyContainer {
     let coordinator: AppCoordinator
     let apiClient: APIClient
     let webSocket: WebSocketClient
+    let mediaUploader: any MediaUploader
 
     init(
         config: AppConfig,
@@ -28,9 +29,11 @@ final class DependencyContainer {
         self.session = session
         self.coordinator = coordinator
         self.webSocket = webSocket
-        self.apiClient = APIClient(
+        let apiClient = APIClient(
             baseURL: config.apiBaseURL, transport: transport, session: session,
             onSessionEnded: { await coordinator.sessionEnded() })
+        self.apiClient = apiClient
+        self.mediaUploader = LiveMediaUploader(api: apiClient)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.
