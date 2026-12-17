@@ -117,6 +117,7 @@ struct EventDetailView: View {
             Text(viewModel.problem ?? "")
         }
         .task { await viewModel.load() }
+        .task { await viewModel.followActivity() }
     }
 
     @ToolbarContentBuilder

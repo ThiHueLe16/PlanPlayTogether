@@ -27,18 +27,23 @@ final class EventDetailViewModel {
     @ObservationIgnored private let repository: any ItineraryRepository
     @ObservationIgnored private let currentUser: any CurrentUserProvider
     @ObservationIgnored private let uploader: any MediaUploader
+    @ObservationIgnored private let realtime: (any RealtimeClient)?
+    @ObservationIgnored private let refresher = CoalescedRefresh()
     @ObservationIgnored private let onChanged: @MainActor () -> Void
     @ObservationIgnored private var isUploading = false
     /// Bumped by every load and local change: an older answer that arrives later is dropped.
     @ObservationIgnored private var generation = 0
 
-    /// - Parameter onChanged: something the itinerary lists changed (times, who's going, photo count).
+    /// - Parameters:
+    ///   - realtime: change signals; without it the event only refreshes when asked.
+    ///   - onChanged: something the itinerary lists changed (times, who's going, photo count).
     init(
         eventId: String,
         context: PlanContext,
         repository: any ItineraryRepository,
         currentUser: any CurrentUserProvider,
         uploader: any MediaUploader,
+        realtime: (any RealtimeClient)? = nil,
         onChanged: @escaping @MainActor () -> Void = {}
     ) {
         self.eventId = eventId
@@ -46,6 +51,7 @@ final class EventDetailViewModel {
         self.repository = repository
         self.currentUser = currentUser
         self.uploader = uploader
+        self.realtime = realtime
         self.onChanged = onChanged
     }
 
@@ -55,6 +61,41 @@ final class EventDetailViewModel {
         async let detailDone: Void = loadDetail()
         async let meDone: Void = loadMe()
         _ = await (detailDone, meDone)
+    }
+
+    /// Refetches the event when someone else changed it (or its expenses), and after every (re)subscription for
+    /// what was missed meanwhile; a deleted event then closes the screen. Returns when the calling task is
+    /// cancelled or the subscription is refused.
+    func followActivity() async {
+        guard let realtime else { return }
+        let stream = await realtime.subscribe(PlanTopics.activity(planId: context.planId))
+        do {
+            for try await event in stream {
+                guard !isGone, deletion == nil else { return }
+                switch event {
+                case .subscribed:
+                    guard detail.value != nil else { continue }
+                case .message(let data):
+                    guard let signal = PlanActivity.decode(data), concerns(signal) else { continue }
+                }
+                Task { await refresher.run { await self.load() } }
+            }
+        } catch {
+            // Refused (no longer a member) or signed out: the next load says so.
+        }
+    }
+
+    /// A change to this event, or to the plan's expenses (its total), made by someone else.
+    private func concerns(_ signal: PlanActivity) -> Bool {
+        if let myId, signal.actor?.id == myId { return false }
+        switch signal.type {
+        case .eventChanged:
+            return signal.entityId == nil || signal.entityId?.lowercased() == eventId.lowercased()
+        case .expenseChanged, .planDeleted:
+            return true
+        default:
+            return false
+        }
     }
 
     /// `nil` until both the event and my id are known.

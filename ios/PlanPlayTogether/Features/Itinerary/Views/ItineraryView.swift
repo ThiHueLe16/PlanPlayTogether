@@ -40,7 +40,7 @@ struct ItineraryView: View {
                 EventDetailView(
                     viewModel: EventDetailViewModel(
                         eventId: id, context: viewModel.currentContext, repository: services.repository,
-                        currentUser: services.currentUser, uploader: services.uploader,
+                        currentUser: services.currentUser, uploader: services.uploader, realtime: services.realtime,
                         onChanged: { Task { await viewModel.load() } }),
                     services: services,
                     onDeleted: { title, result in
@@ -71,6 +71,7 @@ struct ItineraryView: View {
         .task {
             if case .idle = viewModel.state { await viewModel.load() }
         }
+        .task { await viewModel.followActivity() }
     }
 
     private func list(_ itinerary: Itinerary) -> some View {

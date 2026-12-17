@@ -4,6 +4,7 @@ import SwiftUI
 /// root fills them in, so this feature never depends on theirs; a missing one shows as "Soon".
 struct PlanSections {
     var itinerary: (@MainActor (PlanContext) -> AnyView)?
+    var chat: (@MainActor (PlanContext) -> AnyView)?
 
     static let none = PlanSections()
 }

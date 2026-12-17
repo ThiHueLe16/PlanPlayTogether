@@ -13,12 +13,19 @@ final class ItineraryViewModel {
     var notice: String?
 
     @ObservationIgnored private let repository: any ItineraryRepository
+    @ObservationIgnored private let realtime: (any RealtimeClient)?
+    @ObservationIgnored private let refresher = CoalescedRefresh()
     /// Bumped by every load: an older answer that arrives later is dropped.
     @ObservationIgnored private var generation = 0
 
-    init(context: PlanContext, repository: any ItineraryRepository) {
+    /// The signals that change what the itinerary shows (events, their expense totals, who's in the plan).
+    static let refetchSignals: Set<PlanActivityType> = [.eventChanged, .expenseChanged, .memberChanged, .planDeleted]
+
+    /// - Parameter realtime: change signals; without it the list only refreshes when asked.
+    init(context: PlanContext, repository: any ItineraryRepository, realtime: (any RealtimeClient)? = nil) {
         self.context = context
         self.repository = repository
+        self.realtime = realtime
     }
 
     func load() async {
@@ -45,6 +52,28 @@ final class ItineraryViewModel {
             } else {
                 refreshProblem = presentation.message
             }
+        }
+    }
+
+    /// Refetches when someone changes the plan, and after every (re)subscription for what was missed meanwhile.
+    /// Returns when the calling task is cancelled or the subscription is refused.
+    func followActivity() async {
+        guard let realtime else { return }
+        let stream = await realtime.subscribe(PlanTopics.activity(planId: context.planId))
+        do {
+            for try await event in stream {
+                switch event {
+                case .subscribed:
+                    // The first load is still running when the first subscription starts.
+                    guard state.value != nil else { continue }
+                case .message(let data):
+                    guard let signal = PlanActivity.decode(data), Self.refetchSignals.contains(signal.type) else { continue }
+                }
+                // Not awaited: signals keep being read, and a burst while loading costs one more load.
+                Task { await refresher.run { await self.load() } }
+            }
+        } catch {
+            // Refused (no longer a member) or signed out: the next load says so.
         }
     }
 

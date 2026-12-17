@@ -5,6 +5,7 @@ struct PlanDetailView: View {
     @State private var viewModel: PlanDetailViewModel
     @State private var showsInvites = false
     @State private var showsSettings = false
+    @State private var showsChat = false
     @Environment(\.locale) private var locale
 
     private let repositories: PlanScreenRepositories
@@ -52,6 +53,15 @@ struct PlanDetailView: View {
                     repositories: repositories)
             }
         }
+        .navigationDestination(isPresented: $showsChat) {
+            if let plan = viewModel.detail.value, let chat = sections.chat {
+                chat(plan.context)
+            }
+        }
+        .onChange(of: showsChat) { _, isShown in
+            // The unread count went down while reading.
+            if !isShown { Task { await viewModel.load() } }
+        }
         .onChange(of: showsSettings) { _, isShown in
             // Members may have been removed or handed the plan meanwhile.
             if !isShown { Task { await viewModel.loadMembers() } }
@@ -91,8 +101,24 @@ struct PlanDetailView: View {
                     comingSoon("Itinerary", systemImage: "calendar",
                                detail: AttributedString(localized: "^[\(plan.days.count) day](inflect: true)"))
                 }
-                comingSoon("Chat", systemImage: "bubble.left.and.bubble.right",
-                           badge: plan.unreadCount)
+                if sections.chat != nil {
+                    Button {
+                        showsChat = true
+                    } label: {
+                        HStack {
+                            Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                            Spacer()
+                            UnreadBadge(count: plan.unreadCount)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                } else {
+                    comingSoon("Chat", systemImage: "bubble.left.and.bubble.right", badge: plan.unreadCount)
+                }
                 comingSoon("Expenses", systemImage: "banknote", detail: AttributedString(plan.currency))
             }
 

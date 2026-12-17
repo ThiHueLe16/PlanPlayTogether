@@ -16,6 +16,7 @@ final class DependencyContainer {
     let invitesRepository: any InvitesRepository
     let planSettingsRepository: any PlanSettingsRepository
     let itineraryRepository: any ItineraryRepository
+    let chatRepository: any ChatRepository
     let currentUser: LiveCurrentUserProvider
 
     init(
@@ -57,6 +58,7 @@ final class DependencyContainer {
         self.invitesRepository = LiveInvitesRepository(api: apiClient)
         self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
         self.itineraryRepository = LiveItineraryRepository(api: apiClient)
+        self.chatRepository = LiveChatRepository(api: apiClient)
         self.currentUser = currentUser
     }
 
@@ -69,7 +71,13 @@ final class DependencyContainer {
 
     /// What the itinerary screens need.
     var itineraryServices: ItineraryServices {
-        ItineraryServices(repository: itineraryRepository, currentUser: currentUser, uploader: mediaUploader)
+        ItineraryServices(
+            repository: itineraryRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
+    }
+
+    /// What the chat screen needs.
+    var chatServices: ChatServices {
+        ChatServices(repository: chatRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.

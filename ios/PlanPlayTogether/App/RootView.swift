@@ -73,12 +73,18 @@ struct RootView: View {
 extension RootView {
     /// The plan's sections, each from its own feature.
     private var planSections: PlanSections {
-        let services = container.itineraryServices
-        return PlanSections(itinerary: { context in
-            AnyView(ItineraryView(
-                viewModel: ItineraryViewModel(context: context, repository: services.repository),
-                services: services))
-        })
+        let itinerary = container.itineraryServices
+        let chat = container.chatServices
+        return PlanSections(
+            itinerary: { context in
+                AnyView(ItineraryView(
+                    viewModel: ItineraryViewModel(
+                        context: context, repository: itinerary.repository, realtime: itinerary.realtime),
+                    services: itinerary))
+            },
+            chat: { context in
+                AnyView(ChatView(viewModel: ChatViewModel(context: context, services: chat)))
+            })
     }
 
     private func runInOrder(_ step: @escaping @MainActor () async -> Void) {
