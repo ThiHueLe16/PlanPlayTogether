@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the create form holds, and the plan-field rules the app can check (contract §6, backend `PlanFieldRules`):
+/// What the create and edit forms hold, and the plan-field rules the app can check (contract §6, backend `PlanFieldRules`):
 /// trimmed; lengths in code points; destination on one line; end on or after start, at most 366 days in all;
 /// an allowlisted currency. Invisible characters are left to the server, whose field error is shown.
 struct PlanDraft: Hashable, Sendable {
@@ -22,6 +22,23 @@ struct PlanDraft: Hashable, Sendable {
         self.endDate = endDate ?? startDate
         self.currency = currency
     }
+
+    /// The form filled with a plan's current values, for editing it.
+    init(plan: PlanDetail) {
+        title = plan.title
+        destination = plan.destination ?? ""
+        description = plan.description ?? ""
+        startDate = plan.startDate
+        endDate = plan.endDate
+        currency = plan.currency
+    }
+
+    /// The title as it is sent: trimmed.
+    var normalizedTitle: String { Self.trimmed(title) }
+    /// Trimmed; `nil` when blank (the server clears it).
+    var normalizedDestination: String? { Self.trimmedOrNil(destination) }
+    /// Trimmed; `nil` when blank (the server clears it).
+    var normalizedDescription: String? { Self.trimmedOrNil(description) }
 
     /// The first problem per field; empty when the draft can be sent.
     var problems: [PlanField: String] {
@@ -48,12 +65,44 @@ struct PlanDraft: Hashable, Sendable {
         return problems
     }
 
+    /// The fields whose value differs from `other`'s.
+    func changedFields(from other: PlanDraft) -> Set<PlanField> {
+        var fields: Set<PlanField> = []
+        if title != other.title { fields.insert(.title) }
+        if destination != other.destination { fields.insert(.destination) }
+        if description != other.description { fields.insert(.description) }
+        if startDate != other.startDate { fields.insert(.startDate) }
+        if endDate != other.endDate { fields.insert(.endDate) }
+        if currency != other.currency { fields.insert(.currency) }
+        return fields
+    }
+
+    /// The fields whose problems an edit since `old` answers: a date-range problem sits on `endDate`, so moving the
+    /// start answers it too.
+    func fieldsAnsweringProblems(since old: PlanDraft) -> Set<PlanField> {
+        let changed = changedFields(from: old)
+        return changed.contains(.startDate) ? changed.union([.endDate]) : changed
+    }
+
+    /// Copies one field's value from `other` (the cover isn't part of the draft).
+    mutating func take(_ field: PlanField, from other: PlanDraft) {
+        switch field {
+        case .title: title = other.title
+        case .destination: destination = other.destination
+        case .description: description = other.description
+        case .startDate: startDate = other.startDate
+        case .endDate: endDate = other.endDate
+        case .currency: currency = other.currency
+        case .coverMediaId: break
+        }
+    }
+
     /// The request body, or `nil` while there are problems.
     func body(coverMediaId: String? = nil) -> CreatePlanBody? {
         guard problems.isEmpty else { return nil }
         return CreatePlanBody(
-            title: Self.trimmed(title), description: Self.trimmedOrNil(description),
-            destination: Self.trimmedOrNil(destination), startDate: startDate, endDate: endDate,
+            title: normalizedTitle, description: normalizedDescription,
+            destination: normalizedDestination, startDate: startDate, endDate: endDate,
             currency: currency, coverMediaId: coverMediaId)
     }
 

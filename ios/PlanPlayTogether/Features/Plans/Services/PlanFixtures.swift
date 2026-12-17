@@ -49,4 +49,23 @@ enum PlanFixtures {
     static let invitePreview = InvitePreview(
         planId: lisbon.id, planTitle: lisbon.title, destination: lisbon.destination, startDate: lisbon.startDate,
         endDate: lisbon.endDate, coverUrl: nil, inviter: anna, memberCount: 5, alreadyMember: false)
+
+    static let deletionPreview = DeletionPreview(
+        eventCount: 7, photoCount: 12, expenseCount: 9, messageCount: 214,
+        openBalances: [
+            OpenBalance(from: ben, to: anna, amount: Money(amountMinor: 2_250, currency: "EUR")),
+            OpenBalance(from: maya, to: anna, amount: Money(amountMinor: 1_480, currency: "EUR")),
+        ])
+
+    static let deletedPlans: [DeletedPlan] = [
+        DeletedPlan(id: "p-old", title: "Ski trip", deletedAt: Date().addingTimeInterval(-2 * 86_400),
+                    purgeAfter: Date().addingTimeInterval(28 * 86_400)),
+        DeletedPlan(id: "p-older", title: "Birthday dinner", deletedAt: Date().addingTimeInterval(-25 * 86_400),
+                    purgeAfter: Date().addingTimeInterval(5 * 86_400)),
+    ]
+
+    static let balanceBlocks: [MemberBalanceBlock] = [
+        MemberBalanceBlock(with: ben, net: Money(amountMinor: 2_250, currency: "EUR"), pendingSettlementId: nil),
+        MemberBalanceBlock(with: maya, net: .zero("EUR"), pendingSettlementId: "s-1"),
+    ]
 }

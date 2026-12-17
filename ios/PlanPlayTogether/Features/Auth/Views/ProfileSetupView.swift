@@ -5,6 +5,7 @@ import SwiftUI
 struct ProfileSetupView: View {
     @State private var viewModel: ProfileSetupViewModel
     @State private var pickedPhoto: PhotosPickerItem?
+    @State private var isPickingPhoto = false
     @State private var avatarPreview: Image?
     @State private var isConfirmingSignOut = false
     @Environment(\.displayScale) private var displayScale
@@ -109,7 +110,9 @@ struct ProfileSetupView: View {
     }
 
     private var avatarPicker: some View {
-        PhotosPicker(selection: $pickedPhoto, matching: .images) {
+        Button {
+            isPickingPhoto = true
+        } label: {
             VStack(spacing: 8) {
                 Group {
                     if let avatarPreview {
@@ -136,6 +139,7 @@ struct ProfileSetupView: View {
             }
         }
         .disabled(viewModel.isSaving)
+        .photosPicker(isPresented: $isPickingPhoto, selection: $pickedPhoto, matching: .images)
         .onChange(of: pickedPhoto) { _, item in
             Task { await loadPickedPhoto(item) }
         }

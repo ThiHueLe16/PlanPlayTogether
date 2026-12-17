@@ -115,26 +115,14 @@ final class CreatePlanViewModel {
             uploadedCoverId = id
             return id
         } catch {
-            serverProblems[.coverMediaId] = switch error {
-            case .unreadableImage: String(localized: "This photo can't be read. Pick another one.")
-            case .tooLarge: String(localized: "This photo is too large. Pick another one.")
-            case .api(let apiError): ErrorPresentation(apiError)?.message ?? String(localized: "The cover wasn't uploaded.")
-            default: String(localized: "The cover wasn't uploaded. Try again, or remove it.")
-            }
+            serverProblems[.coverMediaId] = CoverUploadProblem.message(for: error)
             return nil
         }
     }
 
     /// An edit answers the server's complaint about that field only (a refused cover stays refused).
     private func clearServerProblems(changedFrom old: PlanDraft) {
-        let changed: [(PlanField, Bool)] = [
-            (.title, old.title != draft.title), (.destination, old.destination != draft.destination),
-            (.description, old.description != draft.description),
-            (.startDate, old.startDate != draft.startDate),
-            (.endDate, old.endDate != draft.endDate || old.startDate != draft.startDate),
-            (.currency, old.currency != draft.currency),
-        ]
-        for (field, didChange) in changed where didChange {
+        for field in draft.fieldsAnsweringProblems(since: old) {
             serverProblems[field] = nil
         }
     }

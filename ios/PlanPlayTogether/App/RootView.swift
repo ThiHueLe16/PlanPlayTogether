@@ -29,8 +29,7 @@ struct RootView: View {
                     onSignOut: { await container.coordinator.signOut() }))
             case .signedIn:
                 PlansHomeView(
-                    plansRepository: container.plansRepository, invitesRepository: container.invitesRepository,
-                    uploader: container.mediaUploader, pendingInvite: $pendingInvite,
+                    repositories: container.planScreenRepositories, pendingInvite: $pendingInvite,
                     onSignOut: { await container.coordinator.signOut() })
             }
         }

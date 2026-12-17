@@ -37,6 +37,12 @@ final class PlanDetailViewModel {
         _ = await (detailDone, membersDone)
     }
 
+    /// A fresher plan from its settings (an edit, a transfer, a removal).
+    func apply(_ plan: PlanDetail) {
+        detail = .loaded(plan)
+        onLoaded(plan)
+    }
+
     func loadMembers() async {
         if members.value == nil { members = .loading }
         do {

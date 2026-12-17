@@ -4,13 +4,21 @@ import SwiftUI
 struct PlanDetailView: View {
     @State private var viewModel: PlanDetailViewModel
     @State private var showsInvites = false
+    @State private var showsSettings = false
     @Environment(\.locale) private var locale
 
-    private let invitesRepository: any InvitesRepository
+    private let repositories: PlanScreenRepositories
+    private let onExit: @MainActor (PlanExit) -> Void
 
-    init(viewModel: PlanDetailViewModel, invitesRepository: any InvitesRepository) {
+    /// - Parameter onExit: I left the plan or deleted it from its settings.
+    init(
+        viewModel: PlanDetailViewModel,
+        repositories: PlanScreenRepositories,
+        onExit: @escaping @MainActor (PlanExit) -> Void = { _ in }
+    ) {
         _viewModel = State(initialValue: viewModel)
-        self.invitesRepository = invitesRepository
+        self.repositories = repositories
+        self.onExit = onExit
     }
 
     var body: some View {
@@ -24,12 +32,29 @@ struct PlanDetailView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Invite", systemImage: "person.badge.plus") { showsInvites = true }
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("Plan settings", systemImage: "gearshape") { showsSettings = true }
+                        .disabled(viewModel.detail.value == nil)
+                }
             }
+        }
+        .navigationDestination(isPresented: $showsSettings) {
+            if let plan = viewModel.detail.value {
+                PlanSettingsView(
+                    viewModel: PlanSettingsViewModel(
+                        plan: plan, settings: repositories.settings, plans: repositories.plans,
+                        onChanged: { viewModel.apply($0) }, onExit: onExit),
+                    repositories: repositories)
+            }
+        }
+        .onChange(of: showsSettings) { _, isShown in
+            // Members may have been removed or handed the plan meanwhile.
+            if !isShown { Task { await viewModel.loadMembers() } }
         }
         .sheet(isPresented: $showsInvites) {
             if let plan = viewModel.detail.value {
                 InvitesSheet(viewModel: InvitesViewModel(
-                    planId: plan.id, planTitle: plan.title, repository: invitesRepository))
+                    planId: plan.id, planTitle: plan.title, repository: repositories.invites))
             }
         }
         .task { await viewModel.load() }
@@ -123,6 +148,6 @@ struct PlanDetailView: View {
     NavigationStack {
         PlanDetailView(
             viewModel: PlanDetailViewModel(planId: PlanFixtures.lisbon.id, repository: PreviewPlansRepository()),
-            invitesRepository: PreviewInvitesRepository())
+            repositories: .preview)
     }
 }

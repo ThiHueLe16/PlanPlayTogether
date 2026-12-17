@@ -56,6 +56,12 @@ enum JSONValue: Codable, Hashable, Sendable {
         return Int64(NSDecimalNumber(decimal: value).stringValue)
     }
 
+    /// The value read as `type` (e.g. a typed `details` entry of an error), or `nil` if it doesn't fit.
+    func decoded<T: Decodable>(as type: T.Type) -> T? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return try? JSONCoding.decoder().decode(type, from: data)
+    }
+
     var arrayValue: [JSONValue]? {
         guard case .array(let value) = self else { return nil }
         return value

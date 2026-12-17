@@ -5,9 +5,9 @@ import SwiftUI
 struct CreatePlanSheet: View {
     @State private var viewModel: CreatePlanViewModel
     @State private var pickedPhoto: PhotosPickerItem?
+    @State private var isPickingCover = false
     @State private var coverPreview: Image?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
 
     init(viewModel: CreatePlanViewModel) {
@@ -19,35 +19,10 @@ struct CreatePlanSheet: View {
             Form {
                 coverSection
 
-                Section {
-                    TextField("Title, e.g. Lisbon long weekend", text: $viewModel.draft.title)
-                    problemText(.title)
-                    TextField("Destination (optional)", text: $viewModel.draft.destination)
-                    problemText(.destination)
-                }
-
-                Section("When") {
-                    DatePicker("Starts", selection: startDate, displayedComponents: .date)
-                    DatePicker("Ends", selection: endDate, in: viewModel.draft.startDate.date()..., displayedComponents: .date)
-                    problemText(.endDate)
-                }
-
-                Section {
-                    Picker("Currency", selection: $viewModel.draft.currency) {
-                        ForEach(CurrencyMinorUnits.supportedCodes, id: \.self) { code in
-                            Text(currencyLabel(code)).tag(code)
-                        }
-                    }
-                    problemText(.currency)
-                } footer: {
-                    Text("Balances are kept in this currency. Expenses in other currencies are converted.")
-                }
-
-                Section("Description (optional)") {
-                    TextField("What's the plan?", text: $viewModel.draft.description, axis: .vertical)
-                        .lineLimit(3...8)
-                    problemText(.description)
-                }
+                PlanFormSections(
+                    draft: $viewModel.draft, setStartDate: { viewModel.setStartDate($0) },
+                    problem: { viewModel.problem(for: $0) })
+                .disabled(viewModel.isSaving)
 
                 if let problem = viewModel.saveProblem {
                     Section {
@@ -77,7 +52,9 @@ struct CreatePlanSheet: View {
 
     private var coverSection: some View {
         Section {
-            PhotosPicker(selection: $pickedPhoto, matching: .images) {
+            Button {
+                isPickingCover = true
+            } label: {
                 ZStack {
                     if let coverPreview {
                         coverPreview.resizable().scaledToFill()
@@ -101,6 +78,7 @@ struct CreatePlanSheet: View {
             }
             .listRowInsets(EdgeInsets())
             .disabled(viewModel.isSaving)
+            .photosPicker(isPresented: $isPickingCover, selection: $pickedPhoto, matching: .images)
             .onChange(of: pickedPhoto) { _, item in
                 Task { await loadPickedPhoto(item) }
             }
@@ -121,23 +99,6 @@ struct CreatePlanSheet: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
         }
-    }
-
-    private var startDate: Binding<Date> {
-        Binding(
-            get: { viewModel.draft.startDate.date() },
-            set: { viewModel.setStartDate(CalendarDate($0)) })
-    }
-
-    private var endDate: Binding<Date> {
-        Binding(
-            get: { viewModel.draft.endDate.date() },
-            set: { viewModel.draft.endDate = CalendarDate($0) })
-    }
-
-    private func currencyLabel(_ code: String) -> String {
-        guard let name = locale.localizedString(forCurrencyCode: code) else { return code }
-        return "\(code) – \(name)"
     }
 
     /// Reads the picked photo from the library (local, not the network) and shows a preview of it.

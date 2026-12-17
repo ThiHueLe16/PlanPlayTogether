@@ -14,6 +14,7 @@ final class DependencyContainer {
     let profileSetupRepository: any ProfileSetupRepository
     let plansRepository: any PlansRepository
     let invitesRepository: any InvitesRepository
+    let planSettingsRepository: any PlanSettingsRepository
 
     init(
         config: AppConfig,
@@ -48,6 +49,14 @@ final class DependencyContainer {
         self.profileSetupRepository = profileSetupRepository
         self.plansRepository = LivePlansRepository(api: apiClient)
         self.invitesRepository = LiveInvitesRepository(api: apiClient)
+        self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
+    }
+
+    /// What the plan screens need.
+    var planScreenRepositories: PlanScreenRepositories {
+        PlanScreenRepositories(
+            plans: plansRepository, invites: invitesRepository, settings: planSettingsRepository,
+            uploader: mediaUploader)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.
