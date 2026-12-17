@@ -27,14 +27,17 @@ struct PlansHomeView: View {
     @Binding var pendingInvite: InviteReference?
 
     private let repositories: PlanScreenRepositories
+    private let sections: PlanSections
     private let onSignOut: @MainActor () async -> Void
 
     init(
         repositories: PlanScreenRepositories,
+        sections: PlanSections = .none,
         pendingInvite: Binding<InviteReference?>,
         onSignOut: @escaping @MainActor () async -> Void
     ) {
         self.repositories = repositories
+        self.sections = sections
         self.onSignOut = onSignOut
         _pendingInvite = pendingInvite
         _list = State(initialValue: PlanListViewModel(repository: repositories.plans))
@@ -62,6 +65,7 @@ struct PlansHomeView: View {
                             onUnavailable: { list.remove(planId: $0) },
                             onLoaded: { list.update($0) }),
                         repositories: repositories,
+                        sections: sections,
                         onExit: { exit(planId: id, $0) })
                 }
             }

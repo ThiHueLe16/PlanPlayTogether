@@ -29,7 +29,8 @@ struct RootView: View {
                     onSignOut: { await container.coordinator.signOut() }))
             case .signedIn:
                 PlansHomeView(
-                    repositories: container.planScreenRepositories, pendingInvite: $pendingInvite,
+                    repositories: container.planScreenRepositories, sections: planSections,
+                    pendingInvite: $pendingInvite,
                     onSignOut: { await container.coordinator.signOut() })
             }
         }
@@ -70,6 +71,16 @@ struct RootView: View {
 }
 
 extension RootView {
+    /// The plan's sections, each from its own feature.
+    private var planSections: PlanSections {
+        let services = container.itineraryServices
+        return PlanSections(itinerary: { context in
+            AnyView(ItineraryView(
+                viewModel: ItineraryViewModel(context: context, repository: services.repository),
+                services: services))
+        })
+    }
+
     private func runInOrder(_ step: @escaping @MainActor () async -> Void) {
         let previous = lifecycle
         lifecycle = Task {

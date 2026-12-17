@@ -21,6 +21,13 @@ struct PlanDetail: Decodable, Hashable, Sendable, Identifiable {
     /// Optimistic-locking version, sent back with edits.
     let version: Int
 
+    /// What the plan's sections (itinerary, chat, expenses) need.
+    var context: PlanContext {
+        PlanContext(
+            planId: id, title: title, currency: currency, startDate: startDate, endDate: endDate, days: days,
+            myRole: myRole)
+    }
+
     /// The list row for this plan (after creating or joining it).
     var summary: PlanSummary {
         PlanSummary(

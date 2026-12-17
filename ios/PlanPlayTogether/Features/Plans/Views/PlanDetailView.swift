@@ -8,16 +8,21 @@ struct PlanDetailView: View {
     @Environment(\.locale) private var locale
 
     private let repositories: PlanScreenRepositories
+    private let sections: PlanSections
     private let onExit: @MainActor (PlanExit) -> Void
 
-    /// - Parameter onExit: I left the plan or deleted it from its settings.
+    /// - Parameters:
+    ///   - sections: the itinerary, chat and expenses screens, from other features.
+    ///   - onExit: I left the plan or deleted it from its settings.
     init(
         viewModel: PlanDetailViewModel,
         repositories: PlanScreenRepositories,
+        sections: PlanSections = .none,
         onExit: @escaping @MainActor (PlanExit) -> Void = { _ in }
     ) {
         _viewModel = State(initialValue: viewModel)
         self.repositories = repositories
+        self.sections = sections
         self.onExit = onExit
     }
 
@@ -72,8 +77,20 @@ struct PlanDetailView: View {
                         MoneyText(plan.myNetBalance, style: .balance).bold()
                     }
                 }
-                comingSoon("Itinerary", systemImage: "calendar",
-                           detail: AttributedString(localized: "^[\(plan.days.count) day](inflect: true)"))
+                if let itinerary = sections.itinerary {
+                    NavigationLink {
+                        itinerary(plan.context)
+                    } label: {
+                        LabeledContent {
+                            Text("^[\(plan.days.count) day](inflect: true)")
+                        } label: {
+                            Label("Itinerary", systemImage: "calendar")
+                        }
+                    }
+                } else {
+                    comingSoon("Itinerary", systemImage: "calendar",
+                               detail: AttributedString(localized: "^[\(plan.days.count) day](inflect: true)"))
+                }
                 comingSoon("Chat", systemImage: "bubble.left.and.bubble.right",
                            badge: plan.unreadCount)
                 comingSoon("Expenses", systemImage: "banknote", detail: AttributedString(plan.currency))

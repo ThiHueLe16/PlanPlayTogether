@@ -15,6 +15,8 @@ final class DependencyContainer {
     let plansRepository: any PlansRepository
     let invitesRepository: any InvitesRepository
     let planSettingsRepository: any PlanSettingsRepository
+    let itineraryRepository: any ItineraryRepository
+    let currentUser: LiveCurrentUserProvider
 
     init(
         config: AppConfig,
@@ -31,11 +33,15 @@ final class DependencyContainer {
         let apiClient = APIClient(
             baseURL: config.apiBaseURL, transport: transport, session: session,
             onSessionEnded: { await coordinatorBox.value?.sessionEnded() })
+        let currentUser = LiveCurrentUserProvider(api: apiClient)
         let authRepository = LiveAuthRepository(api: apiClient)
         let profileSetupRepository = LiveProfileSetupRepository(api: apiClient)
         let coordinator = AppCoordinator(
             session: session,
-            onSignedOut: { await webSocket.stop() },
+            onSignedOut: {
+                await webSocket.stop()
+                await currentUser.reset()
+            },
             revokeSession: { refreshToken in await authRepository.logout(refreshToken: refreshToken) },
             profileComplete: { try? await profileSetupRepository.loadProfile().profileComplete })
         coordinatorBox.value = coordinator
@@ -50,6 +56,8 @@ final class DependencyContainer {
         self.plansRepository = LivePlansRepository(api: apiClient)
         self.invitesRepository = LiveInvitesRepository(api: apiClient)
         self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
+        self.itineraryRepository = LiveItineraryRepository(api: apiClient)
+        self.currentUser = currentUser
     }
 
     /// What the plan screens need.
@@ -57,6 +65,11 @@ final class DependencyContainer {
         PlanScreenRepositories(
             plans: plansRepository, invites: invitesRepository, settings: planSettingsRepository,
             uploader: mediaUploader)
+    }
+
+    /// What the itinerary screens need.
+    var itineraryServices: ItineraryServices {
+        ItineraryServices(repository: itineraryRepository, currentUser: currentUser, uploader: mediaUploader)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.

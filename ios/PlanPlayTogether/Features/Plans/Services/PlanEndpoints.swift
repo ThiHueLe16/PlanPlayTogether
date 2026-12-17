@@ -16,6 +16,6 @@ enum PlanEndpoints {
     }
 
     static func members(planId: String) -> Endpoint<[PlanMember]> {
-        Endpoint(.get, "/plans/\(planId)/members")
+        PlanScopeEndpoints.members(planId: planId)
     }
 }
