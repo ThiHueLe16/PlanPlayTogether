@@ -12,6 +12,8 @@ final class DependencyContainer {
     let mediaUploader: any MediaUploader
     let authRepository: any AuthRepository
     let profileSetupRepository: any ProfileSetupRepository
+    let plansRepository: any PlansRepository
+    let invitesRepository: any InvitesRepository
 
     init(
         config: AppConfig,
@@ -44,6 +46,8 @@ final class DependencyContainer {
         self.mediaUploader = LiveMediaUploader(api: apiClient)
         self.authRepository = authRepository
         self.profileSetupRepository = profileSetupRepository
+        self.plansRepository = LivePlansRepository(api: apiClient)
+        self.invitesRepository = LiveInvitesRepository(api: apiClient)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.

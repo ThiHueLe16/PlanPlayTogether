@@ -1,0 +1,57 @@
+import Foundation
+import os
+@testable import PlanPlayTogether
+
+final class MockPlansRepository: PlansRepository {
+    typealias PageHandler = @Sendable (PageRequest) async throws(APIError) -> CursorPage<PlanSummary>
+    typealias CreateHandler = @Sendable (CreatePlanBody) async throws(APIError) -> PlanDetail
+    typealias PlanHandler = @Sendable (String) async throws(APIError) -> PlanDetail
+    typealias MembersHandler = @Sendable (String) async throws(APIError) -> [PlanMember]
+
+    struct Log: Sendable {
+        var pages: [PageRequest] = []
+        var created: [CreatePlanBody] = []
+        var planLoads = 0
+        var memberLoads = 0
+    }
+
+    private let onPage: PageHandler
+    private let onCreate: CreateHandler
+    private let onPlan: PlanHandler
+    private let onMembers: MembersHandler
+    private let log = OSAllocatedUnfairLock(initialState: Log())
+
+    init(
+        onPage: @escaping PageHandler = { _ throws(APIError) in CursorPage(items: [PlanFixtures.lisbon], nextCursor: nil) },
+        onCreate: @escaping CreateHandler = { _ throws(APIError) in PlanFixtures.lisbonDetail },
+        onPlan: @escaping PlanHandler = { _ throws(APIError) in PlanFixtures.lisbonDetail },
+        onMembers: @escaping MembersHandler = { _ throws(APIError) in PlanFixtures.members }
+    ) {
+        self.onPage = onPage
+        self.onCreate = onCreate
+        self.onPlan = onPlan
+        self.onMembers = onMembers
+    }
+
+    var calls: Log { log.withLock { $0 } }
+
+    func plans(_ page: PageRequest) async throws(APIError) -> CursorPage<PlanSummary> {
+        log.withLock { $0.pages.append(page) }
+        return try await onPage(page)
+    }
+
+    func createPlan(_ body: CreatePlanBody) async throws(APIError) -> PlanDetail {
+        log.withLock { $0.created.append(body) }
+        return try await onCreate(body)
+    }
+
+    func plan(id: String) async throws(APIError) -> PlanDetail {
+        log.withLock { $0.planLoads += 1 }
+        return try await onPlan(id)
+    }
+
+    func members(planId: String) async throws(APIError) -> [PlanMember] {
+        log.withLock { $0.memberLoads += 1 }
+        return try await onMembers(planId)
+    }
+}

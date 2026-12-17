@@ -10,6 +10,8 @@ struct RootView: View {
     @State private var lifecycle: Task<Void, Never>?
     /// A sign-in link the app was opened with, kept until the sign-in screen can take it (e.g. after launching).
     @State private var magicLinkToken: String?
+    /// An invite link the app was opened with, kept until the plans home can show it (also across signing in).
+    @State private var pendingInvite: InviteReference?
 
     var body: some View {
         Group {
@@ -26,7 +28,10 @@ struct RootView: View {
                     onComplete: { container.coordinator.didCompleteProfile() },
                     onSignOut: { await container.coordinator.signOut() }))
             case .signedIn:
-                HomePlaceholderView(onSignOut: { await container.coordinator.signOut() })
+                PlansHomeView(
+                    plansRepository: container.plansRepository, invitesRepository: container.invitesRepository,
+                    uploader: container.mediaUploader, pendingInvite: $pendingInvite,
+                    onSignOut: { await container.coordinator.signOut() })
             }
         }
         .onChange(of: container.coordinator.root) { _, root in
@@ -34,6 +39,11 @@ struct RootView: View {
             if root == .signedIn || root == .needsProfile { magicLinkToken = nil }
         }
         .onOpenURL { url in
+            if let invite = InviteReference(url: url) {
+                // Joining always asks first, so a link opened while signed out may wait for the sign-in.
+                pendingInvite = invite
+                return
+            }
             // Only someone signing in needs the link; when already signed in it is ignored.
             guard let token = MagicLink.token(from: url),
                   [.launching, .signedOut].contains(container.coordinator.root) else { return }

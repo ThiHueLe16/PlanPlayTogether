@@ -17,6 +17,15 @@ enum BalanceTone: Hashable, Sendable {
         }
     }
 
+    /// Says in words what the colour says: never colour alone.
+    var caption: String {
+        switch self {
+        case .owedToMe: String(localized: "You're owed")
+        case .iOwe: String(localized: "You owe")
+        case .settled: String(localized: "Settled")
+        }
+    }
+
     var color: Color {
         switch self {
         case .owedToMe: .green

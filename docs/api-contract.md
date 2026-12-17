@@ -183,7 +183,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
 | `GET /plans/{planId}/invites` | member | – | usable invites (not revoked, expired or used up), no tokens: `[{"inviteId", "joinCode", "expiresAt", "useCount", "maxUses"?}]` |
 | `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
-| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "coverUrl"?, "inviter": UserSummary /* incl. avatarUrl, also for non-members */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
+| `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "coverUrl"?, "inviter"?: UserSummary /* incl. avatarUrl, also for non-members; omitted only if the inviter's account no longer exists */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
 | `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
 
 - **Plan fields.** `title` 1–100, `destination` ≤ 120 (single line), `description` ≤ 2000 (may contain `\n`); all
@@ -208,7 +208,9 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   not an ACTIVE member → `400 VALIDATION_FAILED` (field `newOwnerId`). Leave, remove and transfer on one plan are
   serialized: when the last two members leave at the same time, exactly one of them is "last" and the plan is
   soft-deleted (restorable by them, see restore).
-- **Invites.** `maxUses` 1–1000 (omitted = unlimited). Any ACTIVE member may create invites. The `url` token is shown
+- **Invites.** The link is `https://ppt.app/i/<token>` (Debug iOS builds also open `ppt://i/<token>` for local
+  testing; Release builds need Universal Links, Phase 4 — until then the link can be pasted in the app). `maxUses`
+  1–1000 (omitted = unlimited). Any ACTIVE member may create invites. The `url` token is shown
   only in the `201` answer (stored hashed). `joinCode` is 8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no
   `0 O 1 I`) and is matched case-insensitively. Revoking twice → `204`; an invite id that does not exist or belongs to
   another plan → `404 INVITE_NOT_FOUND`; revoking someone else's invite as a non-owner → `403 FORBIDDEN`.

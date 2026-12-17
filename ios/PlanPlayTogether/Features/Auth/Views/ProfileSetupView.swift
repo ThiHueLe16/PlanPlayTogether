@@ -7,6 +7,7 @@ struct ProfileSetupView: View {
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var avatarPreview: Image?
     @State private var isConfirmingSignOut = false
+    @Environment(\.displayScale) private var displayScale
 
     init(viewModel: ProfileSetupViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -173,9 +174,7 @@ struct ProfileSetupView: View {
         }
         guard pickedPhoto == item else { return }
         // Decoding a large HEIC takes a moment: not on the main thread.
-        let thumbnail = await Task.detached(priority: .userInitiated) {
-            await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 192))
-        }.value
+        let thumbnail = await PhotoThumbnail.make(from: data, points: 200, scale: displayScale)
         guard pickedPhoto == item, viewModel.setAvatar(data) else { return }
         avatarPreview = thumbnail.map(Image.init(uiImage:))
     }
