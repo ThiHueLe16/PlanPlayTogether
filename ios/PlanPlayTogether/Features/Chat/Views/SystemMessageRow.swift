@@ -1,12 +1,30 @@
 import SwiftUI
 
 /// Something that happened in the plan (an expense added, someone joined …), written by the server.
+/// A line about an expense or event opens it when `onOpen` is given.
 struct SystemMessageRow: View {
     let message: ChatMessage
+    var onOpen: (() -> Void)?
 
     var body: some View {
+        if let onOpen {
+            Button(action: onOpen) { line(linked: true) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(message.body ?? "")   // without the chevron ("Forward")
+                .accessibilityIdentifier("system-line-\(message.id)")
+                .accessibilityHint(message.ref?.type == "EVENT" ? "Opens the event" : "Opens the expense")
+        } else {
+            line(linked: false)
+        }
+    }
+
+    private func line(linked: Bool) -> some View {
         Label {
-            Text(message.body ?? "")
+            if linked {
+                Text("\(message.body ?? "") \(Image(systemName: "chevron.right"))")
+            } else {
+                Text(message.body ?? "")
+            }
         } icon: {
             Image(systemName: symbol)
         }
@@ -32,6 +50,6 @@ struct SystemMessageRow: View {
 #Preview {
     VStack {
         SystemMessageRow(message: ChatFixtures.joined)
-        SystemMessageRow(message: ChatFixtures.expense)
+        SystemMessageRow(message: ChatFixtures.expense, onOpen: {})
     }
 }

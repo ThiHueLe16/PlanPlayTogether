@@ -32,6 +32,14 @@ struct PlanSettingsView: View {
         .navigationTitle("Plan settings")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(viewModel.isBusy)
+        .navigationDestination(for: PlanSettingsRoute.self) { route in
+            switch route {
+            case .deletePlan:
+                DeletePlanView(viewModel: DeletePlanViewModel(
+                    plan: viewModel.plan, settings: repositories.settings,
+                    onDeleted: { viewModel.didDelete(purgeAfter: $0) }))
+            }
+        }
         .refreshable { await viewModel.load() }
         .task { await viewModel.load() }
         .sheet(item: $sheet) { sheet in
@@ -96,11 +104,7 @@ struct PlanSettingsView: View {
                 Button("Transfer ownership", systemImage: "person.crop.circle.badge.checkmark") { sheet = .transfer }
                     .disabled(viewModel.isBusy)
             }
-            NavigationLink {
-                DeletePlanView(viewModel: DeletePlanViewModel(
-                    plan: viewModel.plan, settings: repositories.settings,
-                    onDeleted: { viewModel.didDelete(purgeAfter: $0) }))
-            } label: {
+            NavigationLink(value: PlanSettingsRoute.deletePlan) {
                 Label("Delete plan", systemImage: "trash")
                     .foregroundStyle(.red)
             }

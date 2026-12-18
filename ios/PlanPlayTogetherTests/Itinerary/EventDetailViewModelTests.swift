@@ -222,6 +222,25 @@ struct EventDetailViewModelTests {
         #expect(repository.calls.deletedPhotoIds.isEmpty)
     }
 
+    @Test func openedFromAnOldLinkADeletedEventSaysSo() async {
+        let viewModel = EventDetailViewModel(
+            eventId: "ev-gone", context: ItineraryTestData.context(myRole: .owner),
+            repository: MockItineraryRepository(onEvent: { _ throws(APIError) in
+                throw ServerErrors.make(.eventNotFound, status: 404)
+            }),
+            currentUser: MockCurrentUser(id: ItineraryFixtures.anna.id), uploader: MockMediaUploader(),
+            closesWhenGone: false)
+
+        await viewModel.load()
+
+        #expect(!viewModel.isGone)
+        guard case .failed(let problem) = viewModel.detail else {
+            Issue.record("Expected the deleted state")
+            return
+        }
+        #expect(problem.message == "This event was deleted.")
+    }
+
     @Test func anEventDeletedElsewhereClosesTheScreen() async {
         let viewModel = makeViewModel(repository: MockItineraryRepository(onEvent: { _ throws(APIError) in
             throw ServerErrors.make(.eventNotFound, status: 404)

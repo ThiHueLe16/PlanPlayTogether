@@ -14,6 +14,7 @@ final class MockExpensesRepository: ExpensesRepository {
 
     struct Log: Sendable {
         var pages: [PageRequest] = []
+        var eventIds: [String?] = []
         var expenseLoads = 0
         var created: [ExpenseBody] = []
         var createKeys: [String] = []
@@ -57,7 +58,10 @@ final class MockExpensesRepository: ExpensesRepository {
     var calls: Log { log.withLock { $0 } }
 
     func expenses(planId: String, eventId: String?, page: PageRequest) async throws(APIError) -> CursorPage<ExpenseSummary> {
-        log.withLock { $0.pages.append(page) }
+        log.withLock {
+            $0.pages.append(page)
+            $0.eventIds.append(eventId)
+        }
         return try await onPage(page)
     }
 

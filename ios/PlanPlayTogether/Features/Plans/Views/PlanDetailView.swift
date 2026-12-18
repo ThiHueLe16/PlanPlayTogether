@@ -4,9 +4,9 @@ import SwiftUI
 struct PlanDetailView: View {
     @State private var viewModel: PlanDetailViewModel
     @State private var showsInvites = false
-    @State private var showsSettings = false
-    @State private var showsChat = false
     @Environment(\.locale) private var locale
+    @Environment(\.planLinks) private var links
+    @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
 
     private let repositories: PlanScreenRepositories
     private let sections: PlanSections
@@ -39,32 +39,20 @@ struct PlanDetailView: View {
                     Button("Invite", systemImage: "person.badge.plus") { showsInvites = true }
                 }
                 ToolbarItem(placement: .secondaryAction) {
-                    Button("Plan settings", systemImage: "gearshape") { showsSettings = true }
-                        .disabled(viewModel.detail.value == nil)
+                    // A button, not a link: this placement may land in the overflow menu, where links don't push.
+                    Button("Plan settings", systemImage: "gearshape") {
+                        navigation?.push(PlanSectionRoute.settings)
+                    }
                 }
             }
         }
-        .navigationDestination(isPresented: $showsSettings) {
+        .navigationDestination(for: PlanSectionRoute.self) { route in
+            section(route)
+        }
+        .navigationDestination(for: PlanLink.self) { link in
             if let plan = viewModel.detail.value {
-                PlanSettingsView(
-                    viewModel: PlanSettingsViewModel(
-                        plan: plan, settings: repositories.settings, plans: repositories.plans,
-                        onChanged: { viewModel.apply($0) }, onExit: onExit),
-                    repositories: repositories)
+                links.view(for: link, in: plan.context)
             }
-        }
-        .navigationDestination(isPresented: $showsChat) {
-            if let plan = viewModel.detail.value, let chat = sections.chat {
-                chat(plan.context)
-            }
-        }
-        .onChange(of: showsChat) { _, isShown in
-            // The unread count went down while reading.
-            if !isShown { Task { await viewModel.load() } }
-        }
-        .onChange(of: showsSettings) { _, isShown in
-            // Members may have been removed or handed the plan meanwhile.
-            if !isShown { Task { await viewModel.loadMembers() } }
         }
         .sheet(isPresented: $showsInvites) {
             if let plan = viewModel.detail.value {
@@ -72,6 +60,7 @@ struct PlanDetailView: View {
                     planId: plan.id, planTitle: plan.title, repository: repositories.invites))
             }
         }
+        // Also runs on coming back from a pushed screen: chat (unread count), settings (members), expenses (balance).
         .task { await viewModel.load() }
     }
 
@@ -87,10 +76,8 @@ struct PlanDetailView: View {
                         MoneyText(plan.myNetBalance, style: .balance).bold()
                     }
                 }
-                if let itinerary = sections.itinerary {
-                    NavigationLink {
-                        itinerary(plan.context)
-                    } label: {
+                if sections.itinerary != nil {
+                    NavigationLink(value: PlanSectionRoute.itinerary) {
                         LabeledContent {
                             Text("^[\(plan.days.count) day](inflect: true)")
                         } label: {
@@ -102,27 +89,18 @@ struct PlanDetailView: View {
                                detail: AttributedString(localized: "^[\(plan.days.count) day](inflect: true)"))
                 }
                 if sections.chat != nil {
-                    Button {
-                        showsChat = true
-                    } label: {
+                    NavigationLink(value: PlanSectionRoute.chat) {
                         HStack {
                             Label("Chat", systemImage: "bubble.left.and.bubble.right")
                             Spacer()
                             UnreadBadge(count: plan.unreadCount)
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
                         }
-                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(.primary)
                 } else {
                     comingSoon("Chat", systemImage: "bubble.left.and.bubble.right", badge: plan.unreadCount)
                 }
-                if let expenses = sections.expenses {
-                    NavigationLink {
-                        expenses(plan.context)
-                    } label: {
+                if sections.expenses != nil {
+                    NavigationLink(value: PlanSectionRoute.expenses) {
                         LabeledContent {
                             Text(plan.currency)
                         } label: {
@@ -178,6 +156,24 @@ struct PlanDetailView: View {
             }
         case .loaded(let members):
             ForEach(members) { MemberRowView(member: $0) }
+        }
+    }
+
+    /// A screen pushed from here.
+    @ViewBuilder
+    private func section(_ route: PlanSectionRoute) -> some View {
+        if let plan = viewModel.detail.value {
+            switch route {
+            case .itinerary: sections.itinerary?(plan.context)
+            case .chat: sections.chat?(plan.context)
+            case .expenses: sections.expenses?(plan.context)
+            case .settings:
+                PlanSettingsView(
+                    viewModel: PlanSettingsViewModel(
+                        plan: plan, settings: repositories.settings, plans: repositories.plans,
+                        onChanged: { viewModel.apply($0) }, onExit: onExit),
+                    repositories: repositories)
+            }
         }
     }
 

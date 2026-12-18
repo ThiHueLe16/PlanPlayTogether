@@ -19,13 +19,23 @@ final class DependencyContainer {
     let chatRepository: any ChatRepository
     let expensesRepository: any ExpensesRepository
     let currentUser: LiveCurrentUserProvider
+    /// Who I am, for the feature screens (the live provider, or a fixed one with sample data).
+    let me: any CurrentUserProvider
 
+    /// - Parameter sampleData: every feature answers from its fixtures instead of the server (debug builds only:
+    ///   previews and UI tests).
     init(
         config: AppConfig,
         tokenStore: any TokenStore = KeychainTokenStore(),
         transport: any HTTPTransport = URLSessionTransport(),
-        webSocketConnector: any WebSocketConnector = URLSessionWebSocketConnector()
+        webSocketConnector: any WebSocketConnector = URLSessionWebSocketConnector(),
+        sampleData: Bool = false
     ) {
+        #if DEBUG
+        let useSampleData = sampleData
+        #else
+        let useSampleData = false   // sample data never ships
+        #endif
         let session = AuthSession(store: tokenStore, baseURL: config.apiBaseURL, transport: transport)
         // The coordinator, the socket and the API client call each other; the box breaks the init cycle.
         let coordinatorBox = WeakBox<AppCoordinator>()
@@ -37,7 +47,10 @@ final class DependencyContainer {
             onSessionEnded: { await coordinatorBox.value?.sessionEnded() })
         let currentUser = LiveCurrentUserProvider(api: apiClient)
         let authRepository = LiveAuthRepository(api: apiClient)
-        let profileSetupRepository = LiveProfileSetupRepository(api: apiClient)
+        let profileSetupRepository: any ProfileSetupRepository = useSampleData
+            ? PreviewProfileSetupRepository(profile: UserProfile(
+                id: "u-anna", handle: "anna_s", displayName: "Anna", profileComplete: true))
+            : LiveProfileSetupRepository(api: apiClient)
         let coordinator = AppCoordinator(
             session: session,
             onSignedOut: {
@@ -52,16 +65,28 @@ final class DependencyContainer {
         self.coordinator = coordinator
         self.webSocket = webSocket
         self.apiClient = apiClient
-        self.mediaUploader = LiveMediaUploader(api: apiClient)
         self.authRepository = authRepository
         self.profileSetupRepository = profileSetupRepository
-        self.plansRepository = LivePlansRepository(api: apiClient)
-        self.invitesRepository = LiveInvitesRepository(api: apiClient)
-        self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
-        self.itineraryRepository = LiveItineraryRepository(api: apiClient)
-        self.chatRepository = LiveChatRepository(api: apiClient)
-        self.expensesRepository = LiveExpensesRepository(api: apiClient)
         self.currentUser = currentUser
+        if useSampleData {
+            self.mediaUploader = PreviewMediaUploader()
+            self.plansRepository = PreviewPlansRepository()
+            self.invitesRepository = PreviewInvitesRepository()
+            self.planSettingsRepository = PreviewPlanSettingsRepository()
+            self.itineraryRepository = PreviewItineraryRepository()
+            self.chatRepository = PreviewChatRepository()
+            self.expensesRepository = PreviewExpensesRepository()
+            self.me = PreviewCurrentUserProvider()
+        } else {
+            self.mediaUploader = LiveMediaUploader(api: apiClient)
+            self.plansRepository = LivePlansRepository(api: apiClient)
+            self.invitesRepository = LiveInvitesRepository(api: apiClient)
+            self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
+            self.itineraryRepository = LiveItineraryRepository(api: apiClient)
+            self.chatRepository = LiveChatRepository(api: apiClient)
+            self.expensesRepository = LiveExpensesRepository(api: apiClient)
+            self.me = currentUser
+        }
     }
 
     /// What the plan screens need.
@@ -74,18 +99,18 @@ final class DependencyContainer {
     /// What the itinerary screens need.
     var itineraryServices: ItineraryServices {
         ItineraryServices(
-            repository: itineraryRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
+            repository: itineraryRepository, realtime: webSocket, currentUser: me, uploader: mediaUploader)
     }
 
     /// What the expense screens need.
     var expenseServices: ExpenseServices {
         ExpenseServices(
-            repository: expensesRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
+            repository: expensesRepository, realtime: webSocket, currentUser: me, uploader: mediaUploader)
     }
 
     /// What the chat screen needs.
     var chatServices: ChatServices {
-        ChatServices(repository: chatRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
+        ChatServices(repository: chatRepository, realtime: webSocket, currentUser: me, uploader: mediaUploader)
     }
 
     /// Offline container for SwiftUI previews: nothing persists, nothing reaches a server.
@@ -98,4 +123,19 @@ final class DependencyContainer {
             transport: OfflineTransport(),
             webSocketConnector: OfflineWebSocketConnector())
     }
+
+    #if DEBUG
+    /// Signed in, with every feature on its sample data: for UI tests (`-sample-data` launch argument).
+    static func sampleData() -> DependencyContainer {
+        DependencyContainer(
+            config: AppConfig(
+                apiBaseURL: URL(string: "http://localhost:8080/api/v1")!,
+                webSocketURL: URL(string: "ws://localhost:8080/ws")!),
+            tokenStore: InMemoryTokenStore(AuthTokens(
+                accessToken: "sample", refreshToken: "sample", accessTokenExpiresAt: .distantFuture)),
+            transport: OfflineTransport(),
+            webSocketConnector: OfflineWebSocketConnector(),
+            sampleData: true)
+    }
+    #endif
 }

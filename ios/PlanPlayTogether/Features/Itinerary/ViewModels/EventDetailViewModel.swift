@@ -24,6 +24,8 @@ final class EventDetailViewModel {
     /// A refused change (alert).
     var problem: String?
 
+    /// Opened from a list, a deleted event closes the screen; opened from an old link, the screen says so.
+    @ObservationIgnored private let closesWhenGone: Bool
     @ObservationIgnored private let repository: any ItineraryRepository
     @ObservationIgnored private let currentUser: any CurrentUserProvider
     @ObservationIgnored private let uploader: any MediaUploader
@@ -44,8 +46,10 @@ final class EventDetailViewModel {
         currentUser: any CurrentUserProvider,
         uploader: any MediaUploader,
         realtime: (any RealtimeClient)? = nil,
+        closesWhenGone: Bool = true,
         onChanged: @escaping @MainActor () -> Void = {}
     ) {
+        self.closesWhenGone = closesWhenGone
         self.eventId = eventId
         self.context = context
         self.repository = repository
@@ -226,6 +230,10 @@ final class EventDetailViewModel {
         } catch {
             guard started == generation else { return }
             if error.code == .eventNotFound {
+                if !closesWhenGone, detail.value == nil {
+                    detail = .failed(Self.deleted)
+                    return
+                }
                 markGone()
                 return
             }
@@ -344,4 +352,9 @@ final class EventDetailViewModel {
             }
         }
     }
+
+    static let deleted = ErrorPresentation(
+        title: String(localized: "Deleted"),
+        message: String(localized: "This event was deleted."),
+        canRetry: false)
 }

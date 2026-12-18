@@ -10,6 +10,9 @@ struct ChatView: View {
     @State private var isPickingPhotos = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var photoProblem: String?
+    @Environment(\.planLinks) private var links
+    @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
+    @Environment(\.isPresented) private var isPresented
 
     init(viewModel: ChatViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -46,7 +49,11 @@ struct ChatView: View {
             await viewModel.load()
             await viewModel.run()
         }
-        .onDisappear { viewModel.leave() }
+        // Not onDisappear: opening a linked screen keeps the chat underneath; only really leaving drops failed
+        // messages. (Torn down without being popped, the view model deletes their files when it goes away.)
+        .onChange(of: isPresented) { _, presented in
+            if !presented { viewModel.leave() }
+        }
     }
 
     private var conversation: some View {
@@ -95,13 +102,26 @@ struct ChatView: View {
         case .message(let message, let isMine, let showsSender):
             ChatMessageRow(message: message, isMine: isMine, showsSender: showsSender) { viewedImage = $0 }
         case .system(let message):
-            SystemMessageRow(message: message)
+            SystemMessageRow(message: message, onOpen: opener(for: message.ref))
         case .outgoing(let message):
             OutgoingMessageRow(
                 message: message,
                 onRetry: { Task { await viewModel.retry(message.clientMsgId) } },
                 onDiscard: { viewModel.discard(message.clientMsgId) })
         }
+    }
+
+    /// Lines about an expense or event open it, when the app provides that screen.
+    private func opener(for ref: ChatRef?) -> (() -> Void)? {
+        guard let ref, let navigation else { return nil }
+        let link: PlanLink
+        switch ref.type {
+        case "EXPENSE": link = .expense(id: ref.id)
+        case "EVENT": link = .event(id: ref.id)
+        default: return nil
+        }
+        guard links.offers(link) else { return nil }
+        return { navigation.open(link) }
     }
 
     @ViewBuilder

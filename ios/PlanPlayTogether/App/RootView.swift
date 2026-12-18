@@ -32,6 +32,7 @@ struct RootView: View {
                     repositories: container.planScreenRepositories, sections: planSections,
                     pendingInvite: $pendingInvite,
                     onSignOut: { await container.coordinator.signOut() })
+                    .environment(\.planLinks, planLinks)
             }
         }
         .onChange(of: container.coordinator.root) { _, root in
@@ -91,6 +92,36 @@ extension RootView {
                     viewModel: ExpensesViewModel(
                         context: context, repository: expenses.repository, realtime: expenses.realtime),
                     services: expenses))
+            })
+    }
+
+    /// Screens one feature opens in another (chat lines, an event's expenses).
+    private var planLinks: PlanLinks {
+        let itinerary = container.itineraryServices
+        let expenses = container.expenseServices
+        return PlanLinks(
+            // Opened from an old chat line, the target may be deleted already: say so instead of closing.
+            expense: { context, expenseId in
+                AnyView(ExpenseDetailView(
+                    viewModel: ExpenseDetailViewModel(
+                        expenseId: expenseId, context: context, repository: expenses.repository,
+                        currentUser: expenses.currentUser, realtime: expenses.realtime, closesWhenGone: false),
+                    services: expenses))
+            },
+            event: { context, eventId in
+                AnyView(EventDetailView(
+                    viewModel: EventDetailViewModel(
+                        eventId: eventId, context: context, repository: itinerary.repository,
+                        currentUser: itinerary.currentUser, uploader: itinerary.uploader, realtime: itinerary.realtime,
+                        closesWhenGone: false),
+                    services: itinerary))
+            },
+            eventExpenses: { context, eventId, eventTitle in
+                AnyView(ExpensesView(
+                    viewModel: ExpensesViewModel(
+                        context: context, eventId: eventId, repository: expenses.repository,
+                        realtime: expenses.realtime),
+                    services: expenses, eventTitle: eventTitle))
             })
     }
 

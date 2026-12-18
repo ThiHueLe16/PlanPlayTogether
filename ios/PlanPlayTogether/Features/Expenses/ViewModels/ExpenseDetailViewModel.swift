@@ -18,6 +18,8 @@ final class ExpenseDetailViewModel {
     /// A refused change (alert).
     var problem: String?
 
+    /// Opened from a list, a deleted expense closes the screen; opened from an old link, the screen says so.
+    @ObservationIgnored private let closesWhenGone: Bool
     @ObservationIgnored private let repository: any ExpensesRepository
     @ObservationIgnored private let currentUser: any CurrentUserProvider
     @ObservationIgnored private let realtime: (any RealtimeClient)?
@@ -32,8 +34,10 @@ final class ExpenseDetailViewModel {
         repository: any ExpensesRepository,
         currentUser: any CurrentUserProvider,
         realtime: (any RealtimeClient)? = nil,
+        closesWhenGone: Bool = true,
         onChanged: @escaping @MainActor () -> Void = {}
     ) {
+        self.closesWhenGone = closesWhenGone
         self.expenseId = expenseId
         self.context = context
         self.repository = repository
@@ -119,6 +123,10 @@ final class ExpenseDetailViewModel {
         } catch {
             guard started == generation else { return }
             if error.code == .expenseNotFound {
+                if !closesWhenGone, detail.value == nil {
+                    detail = .failed(Self.deleted)
+                    return
+                }
                 isGone = true
                 onChanged()
                 return
@@ -149,4 +157,9 @@ final class ExpenseDetailViewModel {
             ErrorPresentation(error)?.message
         }
     }
+
+    static let deleted = ErrorPresentation(
+        title: String(localized: "Deleted"),
+        message: String(localized: "This expense was deleted."),
+        canRetry: false)
 }

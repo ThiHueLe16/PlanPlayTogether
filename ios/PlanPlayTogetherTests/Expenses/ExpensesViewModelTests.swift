@@ -105,6 +105,22 @@ struct ExpensesViewModelTests {
         #expect(viewModel.nextCursor == "c-2")
     }
 
+    @Test func oneEventsListAsksOnlyForItsExpensesAndNoBalances() async {
+        let repository = MockExpensesRepository(onPage: { page throws(APIError) in
+            page.cursor == nil
+                ? CursorPage(items: [ExpenseFixtures.dinner], nextCursor: "c-1")
+                : CursorPage(items: [], nextCursor: nil)
+        })
+        let viewModel = ExpensesViewModel(context: ExpenseFixtures.context, eventId: "ev-dinner", repository: repository)
+
+        await viewModel.load()
+        await viewModel.loadMore()
+
+        #expect(repository.calls.eventIds == ["ev-dinner", "ev-dinner"])
+        #expect(repository.calls.balanceLoads == 0)
+        #expect(viewModel.expenses.value?.map(\.id) == ["e-dinner"])
+    }
+
     @Test func aDeletedExpenseLeavesAtOnceWithANotice() async {
         let viewModel = ExpensesViewModel(context: ExpenseFixtures.context, repository: MockExpensesRepository(
             onPage: { _ throws(APIError) in CursorPage(items: [ExpenseFixtures.ramen], nextCursor: nil) }))

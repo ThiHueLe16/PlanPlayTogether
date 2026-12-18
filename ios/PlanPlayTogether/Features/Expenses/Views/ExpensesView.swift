@@ -1,23 +1,26 @@
 import SwiftUI
 
 /// A plan's expenses, newest first, with where I stand on top (balances open from there). New expenses are added
-/// from the toolbar.
+/// from the toolbar. With an event, only that event's expenses (and new ones belong to it).
 struct ExpensesView: View {
     @State private var viewModel: ExpensesViewModel
     @State private var isAdding = false
 
     private let services: ExpenseServices
+    private let eventTitle: String?
 
-    init(viewModel: ExpensesViewModel, services: ExpenseServices) {
+    /// - Parameter eventTitle: the title when the list is one event's.
+    init(viewModel: ExpensesViewModel, services: ExpenseServices, eventTitle: String? = nil) {
         _viewModel = State(initialValue: viewModel)
         self.services = services
+        self.eventTitle = eventTitle
     }
 
     var body: some View {
         AsyncStateView(viewModel.expenses, retry: { await viewModel.load() }) { expenses in
             list(expenses)
         }
-        .navigationTitle("Expenses")
+        .navigationTitle(eventTitle ?? String(localized: "Expenses"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if viewModel.expenses.value != nil {
@@ -45,7 +48,7 @@ struct ExpensesView: View {
         }
         .sheet(isPresented: $isAdding) {
             ExpenseFormSheet(viewModel: ExpenseFormViewModel(
-                mode: .create(eventId: nil), context: viewModel.context, services: services,
+                mode: .create(eventId: viewModel.eventId), context: viewModel.context, services: services,
                 onSaved: { _ in
                     isAdding = false
                     await viewModel.load()
@@ -73,15 +76,19 @@ struct ExpensesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section {
-                balancesRow
+            if viewModel.eventId == nil {
+                Section {
+                    balancesRow
+                }
             }
             Section {
                 if expenses.isEmpty {
                     ContentUnavailableView {
                         Label("No expenses yet", systemImage: "banknote")
                     } description: {
-                        Text("Add what someone paid, and pick who shares it. Balances update by themselves.")
+                        Text(viewModel.eventId == nil
+                            ? "Add what someone paid, and pick who shares it. Balances update by themselves."
+                            : "Add what someone paid at this event, and pick who shares it.")
                     } actions: {
                         Button("Add expense") { isAdding = true }
                             .buttonStyle(.borderedProminent)
@@ -148,6 +155,15 @@ struct ExpensesView: View {
         ExpensesView(
             viewModel: ExpensesViewModel(context: ExpenseFixtures.context, repository: PreviewExpensesRepository()),
             services: .preview)
+    }
+}
+
+#Preview("One event's") {
+    NavigationStack {
+        ExpensesView(
+            viewModel: ExpensesViewModel(
+                context: ExpenseFixtures.context, eventId: "ev-dinner", repository: PreviewExpensesRepository()),
+            services: .preview, eventTitle: "Dinner at Ramiro")
     }
 }
 

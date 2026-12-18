@@ -17,7 +17,8 @@ struct PlansHomeView: View {
     }
 
     @State private var list: PlanListViewModel
-    @State private var path: [PlanRoute] = []
+    /// Every screen under the plans is a value on this path (see `PlanNavigation`).
+    @State private var navigation = PlanNavigation()
     @State private var sheet: Sheet?
     @State private var isConfirmingSignOut = false
     @State private var isShowingAlreadyCreated = false
@@ -44,7 +45,7 @@ struct PlansHomeView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigation.path) {
             AsyncStateView(
                 list.state,
                 empty: EmptyStateContent(
@@ -70,6 +71,7 @@ struct PlansHomeView: View {
                 }
             }
         }
+        .environment(navigation)
         .task {
             if case .idle = list.state { await list.load() }
         }
@@ -171,7 +173,7 @@ struct PlansHomeView: View {
 
     /// I left a plan or deleted it: back to the list, without it.
     private func exit(planId: String, _ exit: PlanExit) {
-        path = []
+        navigation.popToRoot()
         list.remove(planId: planId)
         if case .deleted(let title, let purgeAfter) = exit {
             let until = purgeAfter.map { $0.formatted(date: .abbreviated, time: .omitted) }
@@ -184,7 +186,8 @@ struct PlansHomeView: View {
     /// A plan just created, joined or restored: into the list and onto the screen.
     private func open(_ plan: PlanDetail) async {
         sheet = nil
-        path = [.plan(id: plan.id, preloaded: plan)]
+        navigation.popToRoot()
+        navigation.push(PlanRoute.plan(id: plan.id, preloaded: plan))
         await list.show(plan)
     }
 }

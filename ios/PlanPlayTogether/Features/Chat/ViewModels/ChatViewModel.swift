@@ -36,6 +36,8 @@ final class ChatViewModel {
     }
 
     @ObservationIgnored private let services: ChatServices
+    /// Every picked photo: a file still there when the chat goes away (even without `leave()`) is deleted.
+    @ObservationIgnored private let photoFiles = TemporaryFiles()
     @ObservationIgnored private let echoTimeout: Duration
     @ObservationIgnored private let now: @Sendable () -> Date
     /// Bumped by every load: an older answer that arrives later is dropped.
@@ -140,6 +142,7 @@ final class ChatViewModel {
             for file in files { try? FileManager.default.removeItem(at: file) }
             return
         }
+        photoFiles.adopt(files)
         let messages = files.map { OutgoingMessage(content: .image(file: $0, mediaId: nil)) }
         outgoing.append(contentsOf: messages)
         for message in messages {

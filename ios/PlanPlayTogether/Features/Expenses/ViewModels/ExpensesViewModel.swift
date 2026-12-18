@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// A plan's expenses, newest first, with where I stand on top. Refetches when the plan's money changes.
+/// A plan's expenses (or one event's), newest first, with where I stand on top for the whole plan. Refetches when
+/// the plan's money changes.
 @MainActor
 @Observable
 final class ExpensesViewModel {
@@ -12,6 +13,8 @@ final class ExpensesViewModel {
     ]
 
     let context: PlanContext
+    /// Only this event's expenses (no balances then: they are the plan's).
+    let eventId: String?
     private(set) var expenses: AsyncState<[ExpenseSummary]> = .idle
     private(set) var balances: AsyncState<Balances> = .idle
     private(set) var nextCursor: String?
@@ -27,8 +30,12 @@ final class ExpensesViewModel {
     @ObservationIgnored private let refresher = CoalescedRefresh()
     @ObservationIgnored private var generation = 0
 
-    init(context: PlanContext, repository: any ExpensesRepository, realtime: (any RealtimeClient)? = nil) {
+    init(
+        context: PlanContext, eventId: String? = nil, repository: any ExpensesRepository,
+        realtime: (any RealtimeClient)? = nil
+    ) {
         self.context = context
+        self.eventId = eventId
         self.repository = repository
         self.realtime = realtime
     }
@@ -40,8 +47,12 @@ final class ExpensesViewModel {
         generation += 1
         let started = generation
         async let listDone: Void = loadFirstPage(started)
-        async let balancesDone: Void = loadBalances(started)
-        _ = await (listDone, balancesDone)
+        if eventId == nil {
+            async let balancesDone: Void = loadBalances(started)
+            _ = await (listDone, balancesDone)
+        } else {
+            await listDone
+        }
     }
 
     func loadMore() async {
@@ -52,7 +63,7 @@ final class ExpensesViewModel {
         let started = generation
         do {
             let page = try await repository.expenses(
-                planId: context.planId, eventId: nil, page: PageRequest(cursor: cursor, limit: Self.pageSize))
+                planId: context.planId, eventId: eventId, page: PageRequest(cursor: cursor, limit: Self.pageSize))
             // A refresh meanwhile starts the list over: this page belongs to the old one.
             guard started == generation, cursor == nextCursor, let loaded = expenses.value else { return }
             let known = Set(loaded.map(\.id))
@@ -99,7 +110,7 @@ final class ExpensesViewModel {
         if expenses.value == nil { expenses = .loading }
         do {
             let page = try await repository.expenses(
-                planId: context.planId, eventId: nil, page: PageRequest(limit: Self.pageSize))
+                planId: context.planId, eventId: eventId, page: PageRequest(limit: Self.pageSize))
             guard started == generation else { return }
             refreshProblem = nil
             expenses = .loaded(page.items)

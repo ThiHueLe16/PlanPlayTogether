@@ -11,6 +11,8 @@ struct ItineraryView: View {
     @State private var viewModel: ItineraryViewModel
     @State private var formRequest: FormRequest?
     @Environment(\.locale) private var locale
+    @Environment(\.planLinks) private var links
+    @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
 
     private let services: ItineraryServices
 
@@ -85,9 +87,7 @@ struct ItineraryView: View {
             ForEach(itinerary.days) { day in
                 Section {
                     ForEach(day.events) { event in
-                        NavigationLink(value: EventRoute.event(id: event.id)) {
-                            EventRowView(event: event)
-                        }
+                        eventRow(event)
                     }
                     Button {
                         formRequest = FormRequest(dayDate: day.date)
@@ -102,9 +102,7 @@ struct ItineraryView: View {
             }
             Section {
                 ForEach(itinerary.ideas) { event in
-                    NavigationLink(value: EventRoute.event(id: event.id)) {
-                        EventRowView(event: event)
-                    }
+                    eventRow(event)
                 }
                 Button {
                     formRequest = FormRequest(dayDate: nil)
@@ -128,6 +126,37 @@ struct ItineraryView: View {
             }
             Text(CalendarDateFormatter(locale: locale).string(from: date))
         }
+    }
+
+    /// An event opens from its row. With a tappable total the row is not a `NavigationLink`: a list row's link
+    /// also fires for a button inside it, so the total would open the event instead of its expenses.
+    @ViewBuilder
+    private func eventRow(_ event: EventSummary) -> some View {
+        if let navigation, let openExpenses = expensesOpener(for: event) {
+            HStack {
+                EventRowView(event: event, onOpenExpenses: openExpenses)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { navigation.push(EventRoute.event(id: event.id)) }
+            // VoiceOver: the row is one element that opens the event; the total stays its own button.
+            .accessibilityElement(children: .contain)
+            .accessibilityAction { navigation.push(EventRoute.event(id: event.id)) }
+        } else {
+            NavigationLink(value: EventRoute.event(id: event.id)) {
+                EventRowView(event: event)
+            }
+        }
+    }
+
+    /// An event with expenses opens them from its total, when the app provides that screen.
+    private func expensesOpener(for event: EventSummary) -> (() -> Void)? {
+        guard event.expenseTotal != nil, let navigation, links.eventExpenses != nil else { return nil }
+        return { navigation.open(.eventExpenses(eventId: event.id, eventTitle: event.title)) }
     }
 }
 

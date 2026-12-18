@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// An event in the itinerary: when, what, where, and how many go, photos and spending.
+/// An event in the itinerary: when, what, where, and how many go, photos and spending. The spending opens the
+/// event's expenses when `onOpenExpenses` is given (the rest of the row opens the event).
 struct EventRowView: View {
     let event: EventSummary
+    var onOpenExpenses: (() -> Void)?
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -42,10 +44,30 @@ struct EventRowView: View {
                 Label("\(event.linkCount)", systemImage: "link")
             }
             if let total = event.expenseTotal {
-                Label {
-                    MoneyText(total)
-                } icon: {
-                    Image(systemName: "banknote")
+                if let onOpenExpenses {
+                    // Borderless: inside the row's link, only this button takes the tap.
+                    Button(action: onOpenExpenses) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "banknote")
+                            MoneyText(total)
+                            Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.tint.opacity(0.12), in: Capsule())
+                        .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("event-row-expenses")
+                    .accessibilityLabel("Expenses")
+                    .accessibilityValue(MoneyFormatter(locale: locale).string(from: total))
+                    .accessibilityHint("Shows this event's expenses")
+                } else {
+                    Label {
+                        MoneyText(total)
+                    } icon: {
+                        Image(systemName: "banknote")
+                    }
                 }
             }
         }
@@ -57,7 +79,7 @@ struct EventRowView: View {
 
 #Preview {
     List {
-        EventRowView(event: ItineraryFixtures.dinner)
+        EventRowView(event: ItineraryFixtures.dinner, onOpenExpenses: {})
         EventRowView(event: ItineraryFixtures.tram)
         EventRowView(event: ItineraryFixtures.sintra)
     }

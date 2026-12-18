@@ -24,6 +24,8 @@ struct EventDetailView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.planLinks) private var links
+    @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
 
     private let services: ItineraryServices
     private let onDeleted: @MainActor (_ title: String, EventDeletionResult) -> Void
@@ -158,7 +160,24 @@ struct EventDetailView: View {
             }
             if let total = event.summary.expenseTotal {
                 Section {
-                    LabeledContent("Spent at this event") { MoneyText(total).bold() }
+                    if let navigation, links.eventExpenses != nil {
+                        Button {
+                            navigation.open(.eventExpenses(eventId: event.id, eventTitle: event.summary.title))
+                        } label: {
+                            HStack {
+                                LabeledContent("Spent at this event") { MoneyText(total).bold() }
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .tint(.primary)
+                        .accessibilityIdentifier("event-expenses")
+                        .accessibilityHint("Shows this event's expenses")
+                    } else {
+                        LabeledContent("Spent at this event") { MoneyText(total).bold() }
+                    }
                 }
             }
             photosSection(event)

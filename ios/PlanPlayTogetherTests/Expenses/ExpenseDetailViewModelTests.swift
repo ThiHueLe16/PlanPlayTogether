@@ -71,6 +71,25 @@ struct ExpenseDetailViewModelTests {
         #expect(viewModel.problem?.contains("left the plan") == true)
     }
 
+    @Test func openedFromAnOldLinkADeletedExpenseSaysSo() async {
+        let viewModel = ExpenseDetailViewModel(
+            expenseId: "e-gone", context: ExpenseFixtures.context,
+            repository: MockExpensesRepository(onExpense: { _ throws(APIError) in
+                throw ServerErrors.make(.expenseNotFound, status: 404)
+            }),
+            currentUser: MockCurrentUser(id: ExpenseFixtures.anna.id), closesWhenGone: false)
+
+        await viewModel.load()
+
+        #expect(!viewModel.isGone)
+        guard case .failed(let problem) = viewModel.detail else {
+            Issue.record("Expected the deleted state")
+            return
+        }
+        #expect(problem.message == "This expense was deleted.")
+        #expect(!problem.canRetry)
+    }
+
     @Test func deletedBySomeoneElseCloses() async {
         let changes = Changes()
         let viewModel = makeViewModel(

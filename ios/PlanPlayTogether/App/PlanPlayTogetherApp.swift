@@ -5,6 +5,12 @@ struct PlanPlayTogetherApp: App {
     @State private var container: DependencyContainer
 
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sample-data") {
+            _container = State(initialValue: .sampleData())
+            return
+        }
+        #endif
         // A missing or malformed URL is a build-configuration bug, so fail loudly at launch.
         let config: AppConfig
         do {
