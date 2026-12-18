@@ -5,6 +5,7 @@ import SwiftUI
 struct PlanSections {
     var itinerary: (@MainActor (PlanContext) -> AnyView)?
     var chat: (@MainActor (PlanContext) -> AnyView)?
+    var expenses: (@MainActor (PlanContext) -> AnyView)?
 
     static let none = PlanSections()
 }

@@ -75,6 +75,7 @@ extension RootView {
     private var planSections: PlanSections {
         let itinerary = container.itineraryServices
         let chat = container.chatServices
+        let expenses = container.expenseServices
         return PlanSections(
             itinerary: { context in
                 AnyView(ItineraryView(
@@ -84,6 +85,12 @@ extension RootView {
             },
             chat: { context in
                 AnyView(ChatView(viewModel: ChatViewModel(context: context, services: chat)))
+            },
+            expenses: { context in
+                AnyView(ExpensesView(
+                    viewModel: ExpensesViewModel(
+                        context: context, repository: expenses.repository, realtime: expenses.realtime),
+                    services: expenses))
             })
     }
 

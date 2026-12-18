@@ -64,8 +64,9 @@ final class ItineraryViewModel {
             for try await event in stream {
                 switch event {
                 case .subscribed:
-                    // The first load is still running when the first subscription starts.
-                    guard state.value != nil else { continue }
+                    // Even during the first load: its answer may predate the subscription (the older answer is
+                    // dropped by the generation check).
+                    break
                 case .message(let data):
                     guard let signal = PlanActivity.decode(data), Self.refetchSignals.contains(signal.type) else { continue }
                 }

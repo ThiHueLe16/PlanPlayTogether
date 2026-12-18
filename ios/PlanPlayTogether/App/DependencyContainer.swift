@@ -17,6 +17,7 @@ final class DependencyContainer {
     let planSettingsRepository: any PlanSettingsRepository
     let itineraryRepository: any ItineraryRepository
     let chatRepository: any ChatRepository
+    let expensesRepository: any ExpensesRepository
     let currentUser: LiveCurrentUserProvider
 
     init(
@@ -59,6 +60,7 @@ final class DependencyContainer {
         self.planSettingsRepository = LivePlanSettingsRepository(api: apiClient)
         self.itineraryRepository = LiveItineraryRepository(api: apiClient)
         self.chatRepository = LiveChatRepository(api: apiClient)
+        self.expensesRepository = LiveExpensesRepository(api: apiClient)
         self.currentUser = currentUser
     }
 
@@ -73,6 +75,12 @@ final class DependencyContainer {
     var itineraryServices: ItineraryServices {
         ItineraryServices(
             repository: itineraryRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
+    }
+
+    /// What the expense screens need.
+    var expenseServices: ExpenseServices {
+        ExpenseServices(
+            repository: expensesRepository, realtime: webSocket, currentUser: currentUser, uploader: mediaUploader)
     }
 
     /// What the chat screen needs.

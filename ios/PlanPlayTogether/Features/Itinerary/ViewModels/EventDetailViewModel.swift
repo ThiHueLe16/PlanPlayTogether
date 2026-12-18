@@ -63,7 +63,7 @@ final class EventDetailViewModel {
         _ = await (detailDone, meDone)
     }
 
-    /// Refetches the event when someone else changed it (or its expenses), and after every (re)subscription for
+    /// Refetches the event when it changed (or its expenses), and after every (re)subscription for
     /// what was missed meanwhile; a deleted event then closes the screen. Returns when the calling task is
     /// cancelled or the subscription is refused.
     func followActivity() async {
@@ -74,7 +74,7 @@ final class EventDetailViewModel {
                 guard !isGone, deletion == nil else { return }
                 switch event {
                 case .subscribed:
-                    guard detail.value != nil else { continue }
+                    break   // even during the first load, whose answer may predate the subscription
                 case .message(let data):
                     guard let signal = PlanActivity.decode(data), concerns(signal) else { continue }
                 }
@@ -85,9 +85,8 @@ final class EventDetailViewModel {
         }
     }
 
-    /// A change to this event, or to the plan's expenses (its total), made by someone else.
+    /// A change to this event, or to the plan's expenses (its total), also one I made on another device.
     private func concerns(_ signal: PlanActivity) -> Bool {
-        if let myId, signal.actor?.id == myId { return false }
         switch signal.type {
         case .eventChanged:
             return signal.entityId == nil || signal.entityId?.lowercased() == eventId.lowercased()

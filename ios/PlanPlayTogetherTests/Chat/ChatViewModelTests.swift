@@ -211,7 +211,8 @@ struct ChatViewModelTests {
         try await eventually("the SEND frame") { await realtime.sent(to: ChatTestData.sendDestination).count == 1 }
         let frame = await realtime.sent(to: ChatTestData.sendDestination)[0]
         let clientMsgId = try #require(ChatTestData.decodeSent(frame)["clientMsgId"] as? String)
-        await realtime.emitUserError(ChatTestData.refusal(.rateLimited, status: 429, clientMsgId: clientMsgId))
+        // Refusals on the socket carry no HTTP status (the real client reads them as 0).
+        await realtime.emitUserError(ChatTestData.refusal(.rateLimited, status: 0, clientMsgId: clientMsgId))
         await sending.value
 
         #expect(viewModel.outgoing.map(\.status) == [.failed("Slow down.", canRetry: true)])
@@ -444,5 +445,110 @@ struct ChatViewModelTests {
         #expect(viewModel.state.value != nil)
         viewModel.draft = "Hello?"
         #expect(!viewModel.canSend)
+    }
+
+    // MARK: Review follow-ups
+
+    @Test func anOldEchoTimerDoesNotCutARetrysWaitShort() async throws {
+        let realtime = FakeRealtimeClient()
+        let repository = MockChatRepository()
+        let viewModel = makeViewModel(repository: repository, realtime: realtime, echoTimeout: .milliseconds(600))
+        let runner = try await start(viewModel, realtime)
+        defer { runner.cancel() }
+
+        viewModel.draft = "Hi"
+        let sending = Task { await viewModel.send() }
+        try await eventually("the SEND frame") { await realtime.sent(to: ChatTestData.sendDestination).count == 1 }
+        let frame = await realtime.sent(to: ChatTestData.sendDestination)[0]
+        let clientMsgId = try #require(ChatTestData.decodeSent(frame)["clientMsgId"] as? String)
+        await realtime.emitUserError(ChatTestData.refusal(.internalError, status: 0, clientMsgId: clientMsgId))
+        await sending.value
+        #expect(viewModel.outgoing.first?.status == .failed("Slow down.", canRetry: true))
+
+        try await Task.sleep(for: .milliseconds(300))
+        let retrying = Task { await viewModel.retry(clientMsgId) }
+        // The first send's timer fires now; the retry's wait must go on.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(repository.calls.sent.isEmpty)
+
+        await retrying.value
+        #expect(repository.calls.sent.map(\.clientMsgId) == [clientMsgId])
+        #expect(viewModel.outgoing.isEmpty)
+    }
+
+    @Test func aFailedReadMarkerIsSentAgainWithTheNextMessage() async throws {
+        let attempts = CallCounter()
+        let repository = MockChatRepository(onRead: { _ throws(APIError) in
+            attempts.increment()
+            if attempts.value == 1 { throw .transport(.timedOut) }
+        })
+        let realtime = FakeRealtimeClient()
+        let viewModel = makeViewModel(repository: repository, realtime: realtime)
+        let runner = try await start(viewModel, realtime)
+        defer { runner.cancel() }
+
+        await realtime.deliver(ChatTestData.text("m-07", minute: 2000), to: ChatTestData.messagesTopic)
+
+        try await eventually("the marker again") { repository.calls.read == ["m-06", "m-07"] }
+    }
+
+    @Test func aPhotoNotReadyYetKeepsItsUploadForTheRetry() async {
+        let attempts = CallCounter()
+        let uploader = MockMediaUploader()
+        let repository = MockChatRepository(onSend: { body throws(APIError) in
+            attempts.increment()
+            if attempts.value == 1 { throw ServerErrors.make(.mediaNotReady, status: 422) }
+            return ChatTestData.answer(to: body)
+        })
+        let viewModel = makeViewModel(
+            repository: repository, realtime: FakeRealtimeClient(connected: false), uploader: uploader)
+        await viewModel.load()
+
+        await viewModel.sendImages(photoFiles(1))
+        await viewModel.retry(viewModel.outgoing[0].clientMsgId)
+
+        #expect(uploader.kinds.count == 1)
+        #expect(repository.calls.sent.map(\.mediaId) == ["m1", "m1"])
+    }
+
+    @Test func removingOrLeavingDeletesFailedPhotos() async {
+        let uploader = MockMediaUploader { _ throws(MediaUploadError) in throw .tooLarge }
+        let viewModel = makeViewModel(realtime: FakeRealtimeClient(connected: false), uploader: uploader)
+        await viewModel.load()
+        let files = photoFiles(2)
+        await viewModel.sendImages(files)
+        #expect(viewModel.outgoing.map(\.status) == Array(repeating: .failed("This photo is too large.", canRetry: false), count: 2))
+
+        viewModel.discard(viewModel.outgoing[0].clientMsgId)
+        #expect(!FileManager.default.fileExists(atPath: files[0].path))
+        #expect(FileManager.default.fileExists(atPath: files[1].path))
+
+        viewModel.leave()
+        #expect(viewModel.outgoing.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: files[1].path))
+    }
+
+    @Test func noTypingIsSentWhileDisconnected() async throws {
+        let realtime = FakeRealtimeClient(connected: false)
+        let viewModel = makeViewModel(realtime: realtime)
+        let runner = try await start(viewModel, realtime)
+        defer { runner.cancel() }
+        try await eventually("the state") { await viewModel.connection == .reconnecting }
+
+        viewModel.draft = "Hi"
+        try await Task.sleep(for: .milliseconds(30))
+
+        #expect(await realtime.sent.isEmpty)
+    }
+
+    @Test func otherRefusedInputSaysWhatTheServerSays() async {
+        let repository = MockChatRepository(onSend: { _ throws(APIError) in throw ServerErrors.invalidField("clientMsgId") })
+        let viewModel = makeViewModel(repository: repository, realtime: FakeRealtimeClient(connected: false))
+        await viewModel.load()
+
+        viewModel.draft = "Hi"
+        await viewModel.send()
+
+        #expect(viewModel.outgoing.first?.status == .failed("Server says no.", canRetry: false))
     }
 }

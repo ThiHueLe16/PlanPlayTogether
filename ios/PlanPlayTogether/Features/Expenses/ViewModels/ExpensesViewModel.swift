@@ -1,0 +1,142 @@
+import Foundation
+import Observation
+
+/// A plan's expenses, newest first, with where I stand on top. Refetches when the plan's money changes.
+@MainActor
+@Observable
+final class ExpensesViewModel {
+    static let pageSize = 30
+    /// The signals that change what this screen shows.
+    static let refetchSignals: Set<PlanActivityType> = [
+        .expenseChanged, .balancesChanged, .settlementChanged, .memberChanged, .eventChanged, .planDeleted,
+    ]
+
+    let context: PlanContext
+    private(set) var expenses: AsyncState<[ExpenseSummary]> = .idle
+    private(set) var balances: AsyncState<Balances> = .idle
+    private(set) var nextCursor: String?
+    private(set) var isLoadingMore = false
+    private(set) var moreProblem: String?
+    /// A failed refresh while the list is shown: it stays, this says why it didn't update.
+    private(set) var refreshProblem: String?
+    /// Said after an expense was deleted (alert).
+    var notice: String?
+
+    @ObservationIgnored private let repository: any ExpensesRepository
+    @ObservationIgnored private let realtime: (any RealtimeClient)?
+    @ObservationIgnored private let refresher = CoalescedRefresh()
+    @ObservationIgnored private var generation = 0
+
+    init(context: PlanContext, repository: any ExpensesRepository, realtime: (any RealtimeClient)? = nil) {
+        self.context = context
+        self.repository = repository
+        self.realtime = realtime
+    }
+
+    var hasMore: Bool { nextCursor != nil }
+
+    /// The first page and the balances (again); pages loaded further down are dropped.
+    func load() async {
+        generation += 1
+        let started = generation
+        async let listDone: Void = loadFirstPage(started)
+        async let balancesDone: Void = loadBalances(started)
+        _ = await (listDone, balancesDone)
+    }
+
+    func loadMore() async {
+        guard !isLoadingMore, let cursor = nextCursor, expenses.value != nil else { return }
+        isLoadingMore = true
+        moreProblem = nil
+        defer { isLoadingMore = false }
+        let started = generation
+        do {
+            let page = try await repository.expenses(
+                planId: context.planId, eventId: nil, page: PageRequest(cursor: cursor, limit: Self.pageSize))
+            // A refresh meanwhile starts the list over: this page belongs to the old one.
+            guard started == generation, cursor == nextCursor, let loaded = expenses.value else { return }
+            let known = Set(loaded.map(\.id))
+            expenses = .loaded(loaded + page.items.filter { !known.contains($0.id) })
+            nextCursor = page.nextCursor
+        } catch {
+            guard started == generation, cursor == nextCursor else { return }
+            moreProblem = ErrorPresentation(error)?.message
+        }
+    }
+
+    /// Follows the plan's change signals while the screen is shown; returns when the calling task is cancelled.
+    func followActivity() async {
+        guard let realtime else { return }
+        let stream = await realtime.subscribe(PlanTopics.activity(planId: context.planId))
+        do {
+            for try await event in stream {
+                if case .message(let data) = event {
+                    guard let signal = PlanActivity.decode(data), Self.refetchSignals.contains(signal.type) else { continue }
+                }
+                Task { await refresher.run { await self.load() } }
+            }
+        } catch {
+            // Refused (no longer a member) or signed out: the next load says so.
+        }
+    }
+
+    /// I deleted an expense from its screen: gone from the list at once, then everything reloads.
+    func expenseDeleted(id: String, title: String) async {
+        if let list = expenses.value {
+            expenses = .loaded(list.filter { $0.id != id })
+        }
+        notice = String(localized: "\u{201C}\(title)\u{201D} was deleted. Balances are updated.")
+        await load()
+    }
+
+    /// Someone else deleted the expense while it was open.
+    func expenseGone(title: String) async {
+        notice = String(localized: "\u{201C}\(title)\u{201D} was deleted by someone else.")
+        await load()
+    }
+
+    private func loadFirstPage(_ started: Int) async {
+        if expenses.value == nil { expenses = .loading }
+        do {
+            let page = try await repository.expenses(
+                planId: context.planId, eventId: nil, page: PageRequest(limit: Self.pageSize))
+            guard started == generation else { return }
+            refreshProblem = nil
+            expenses = .loaded(page.items)
+            nextCursor = page.nextCursor
+        } catch {
+            guard started == generation else { return }
+            if Self.isUnavailable(error) {
+                expenses = .failed(Self.unavailable)
+                return
+            }
+            guard let presentation = ErrorPresentation(error) else { return }
+            if expenses.value == nil {
+                expenses = .failed(presentation)
+            } else {
+                refreshProblem = presentation.message
+            }
+        }
+    }
+
+    private func loadBalances(_ started: Int) async {
+        if balances.value == nil { balances = .loading }
+        do {
+            let loaded = try await repository.balances(planId: context.planId)
+            guard started == generation else { return }
+            balances = .loaded(loaded)
+        } catch {
+            guard started == generation, balances.value == nil, let presentation = ErrorPresentation(error) else { return }
+            balances = .failed(Self.isUnavailable(error) ? Self.unavailable : presentation)
+        }
+    }
+
+    static func isUnavailable(_ error: APIError) -> Bool {
+        [.notPlanMember, .planNotFound, .planPurged].contains(error.code)
+    }
+
+    static let unavailable = ErrorPresentation(
+        title: String(localized: "Plan not available"),
+        message: String(localized: "This plan was deleted, or you're no longer a member."),
+        canRetry: false)
+}

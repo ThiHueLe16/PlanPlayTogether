@@ -1,0 +1,162 @@
+import SwiftUI
+
+/// A plan's expenses, newest first, with where I stand on top (balances open from there). New expenses are added
+/// from the toolbar.
+struct ExpensesView: View {
+    @State private var viewModel: ExpensesViewModel
+    @State private var isAdding = false
+
+    private let services: ExpenseServices
+
+    init(viewModel: ExpensesViewModel, services: ExpenseServices) {
+        _viewModel = State(initialValue: viewModel)
+        self.services = services
+    }
+
+    var body: some View {
+        AsyncStateView(viewModel.expenses, retry: { await viewModel.load() }) { expenses in
+            list(expenses)
+        }
+        .navigationTitle("Expenses")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if viewModel.expenses.value != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add expense", systemImage: "plus") { isAdding = true }
+                }
+            }
+        }
+        .navigationDestination(for: ExpenseRoute.self) { route in
+            switch route {
+            case .expense(let id):
+                ExpenseDetailView(
+                    viewModel: ExpenseDetailViewModel(
+                        expenseId: id, context: viewModel.context, repository: services.repository,
+                        currentUser: services.currentUser, realtime: services.realtime,
+                        onChanged: { Task { await viewModel.load() } }),
+                    services: services,
+                    onDeleted: { title in Task { await viewModel.expenseDeleted(id: id, title: title) } },
+                    onGone: { title in Task { await viewModel.expenseGone(title: title) } })
+            case .balances:
+                BalancesView(viewModel: BalancesViewModel(
+                    context: viewModel.context, repository: services.repository,
+                    currentUser: services.currentUser, realtime: services.realtime))
+            }
+        }
+        .sheet(isPresented: $isAdding) {
+            ExpenseFormSheet(viewModel: ExpenseFormViewModel(
+                mode: .create(eventId: nil), context: viewModel.context, services: services,
+                onSaved: { _ in
+                    isAdding = false
+                    await viewModel.load()
+                }))
+        }
+        .alert(
+            "Expenses updated",
+            isPresented: Binding(get: { viewModel.notice != nil }, set: { if !$0 { viewModel.notice = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.notice ?? "")
+        }
+        .task {
+            if case .idle = viewModel.expenses { await viewModel.load() }
+        }
+        .task { await viewModel.followActivity() }
+    }
+
+    private func list(_ expenses: [ExpenseSummary]) -> some View {
+        List {
+            if let problem = viewModel.refreshProblem {
+                Section {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                balancesRow
+            }
+            Section {
+                if expenses.isEmpty {
+                    ContentUnavailableView {
+                        Label("No expenses yet", systemImage: "banknote")
+                    } description: {
+                        Text("Add what someone paid, and pick who shares it. Balances update by themselves.")
+                    } actions: {
+                        Button("Add expense") { isAdding = true }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                ForEach(expenses) { expense in
+                    NavigationLink(value: ExpenseRoute.expense(id: expense.id)) {
+                        ExpenseRowView(expense: expense)
+                    }
+                }
+                if viewModel.hasMore {
+                    moreRow
+                }
+            } header: {
+                if !expenses.isEmpty { Text("Newest first") }
+            }
+        }
+        .refreshable { await viewModel.load() }
+    }
+
+    @ViewBuilder
+    private var balancesRow: some View {
+        switch viewModel.balances {
+        case .idle, .loading:
+            ProgressView().frame(maxWidth: .infinity)
+        case .failed(let problem):
+            HStack {
+                Text(problem.message).foregroundStyle(.secondary)
+                Spacer()
+                if problem.canRetry {
+                    Button("Try again") { Task { await viewModel.load() } }.buttonStyle(.borderless)
+                }
+            }
+        case .loaded(let balances):
+            NavigationLink(value: ExpenseRoute.balances) {
+                BalanceSummaryRow(me: balances.me)
+            }
+        }
+    }
+
+    private var moreRow: some View {
+        HStack {
+            Spacer()
+            if viewModel.isLoadingMore {
+                ProgressView()
+            } else {
+                VStack(spacing: 4) {
+                    if let problem = viewModel.moreProblem {
+                        Text(problem).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button("Load more") { Task { await viewModel.loadMore() } }
+                }
+            }
+            Spacer()
+        }
+        .onAppear {
+            if viewModel.moreProblem == nil { Task { await viewModel.loadMore() } }
+        }
+    }
+}
+
+#Preview("Expenses") {
+    NavigationStack {
+        ExpensesView(
+            viewModel: ExpensesViewModel(context: ExpenseFixtures.context, repository: PreviewExpensesRepository()),
+            services: .preview)
+    }
+}
+
+#Preview("None yet") {
+    NavigationStack {
+        ExpensesView(
+            viewModel: ExpensesViewModel(
+                context: ExpenseFixtures.context,
+                repository: PreviewExpensesRepository(page: CursorPage(items: [], nextCursor: nil))),
+            services: .preview)
+    }
+}

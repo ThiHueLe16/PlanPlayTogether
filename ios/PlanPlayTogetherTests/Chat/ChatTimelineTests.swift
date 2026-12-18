@@ -69,7 +69,7 @@ struct ChatTimelineTests {
         var timeline = ChatTimeline(newest: ChatTestData.page([two, three], nextCursor: "c-old"))
         timeline.appendOlder(ChatTestData.page([one], nextCursor: "c-older"))
 
-        let anyNew = timeline.merge(newest: ChatTestData.page([three, four], nextCursor: "c-x"))
+        let anyNew = timeline.merge(newest: ChatTestData.page([three, four], nextCursor: "c-x"), anchorId: "m-03")
 
         #expect(anyNew)
         #expect(timeline.messages.map(\.id) == ["m-01", "m-02", "m-03", "m-04"])
@@ -79,7 +79,7 @@ struct ChatTimelineTests {
     @Test func aNewestPageWithNothingNewChangesNothing() {
         var timeline = ChatTimeline(newest: ChatTestData.page([one, two]))
 
-        let anyNew = timeline.merge(newest: ChatTestData.page([one, two]))
+        let anyNew = timeline.merge(newest: ChatTestData.page([one, two]), anchorId: "m-02")
 
         #expect(!anyNew)
     }
@@ -87,9 +87,20 @@ struct ChatTimelineTests {
     @Test func aNewestPageAfterAGapReplacesTheTimeline() {
         var timeline = ChatTimeline(newest: ChatTestData.page([one, two]))
 
-        timeline.merge(newest: ChatTestData.page([three, four], nextCursor: "c-gap"))
+        timeline.merge(newest: ChatTestData.page([three, four], nextCursor: "c-gap"), anchorId: "m-02")
 
         // Showing 1, 2, 3, 4 would hide the messages missed between 2 and 3.
+        #expect(timeline.messages.map(\.id) == ["m-03", "m-04"])
+        #expect(timeline.olderCursor == "c-gap")
+    }
+
+    @Test func aMessageThatArrivedLiveDuringTheReloadDoesNotHideAGap() {
+        var timeline = ChatTimeline(newest: ChatTestData.page([one, two]))
+        // Asked with m-02 newest; m-04 arrived live before the answer, which holds 3 and 4 and has more.
+        timeline.insert(four)
+
+        timeline.merge(newest: ChatTestData.page([three, four], nextCursor: "c-gap"), anchorId: "m-02")
+
         #expect(timeline.messages.map(\.id) == ["m-03", "m-04"])
         #expect(timeline.olderCursor == "c-gap")
     }
@@ -97,7 +108,7 @@ struct ChatTimelineTests {
     @Test func aWholeHistoryPageIsMergedEvenWithoutOverlap() {
         var timeline = ChatTimeline(newest: ChatTestData.page([one]))
 
-        timeline.merge(newest: ChatTestData.page([two, three], nextCursor: nil))
+        timeline.merge(newest: ChatTestData.page([two, three], nextCursor: nil), anchorId: "m-01")
 
         #expect(timeline.messages.map(\.id) == ["m-01", "m-02", "m-03"])
     }

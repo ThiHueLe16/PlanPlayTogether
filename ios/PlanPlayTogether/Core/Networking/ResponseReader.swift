@@ -18,6 +18,11 @@ struct ResponseReader: Sendable {
         if let empty = EmptyResponse() as? Response {
             return empty
         }
+        // `204 No Content` for an optional answer (e.g. no suggested rate) reads as `nil`.
+        if data.isEmpty, let optional = Response.self as? any AbsentBodyRepresentable.Type,
+           let absent = optional.absent as? Response {
+            return absent
+        }
         do {
             return try JSONCoding.decoder().decode(Response.self, from: data)
         } catch {

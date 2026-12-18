@@ -39,13 +39,13 @@ struct ChatTimeline: Hashable, Sendable {
         return true
     }
 
-    /// The newest page again (after a reconnect): merged when it reaches what is loaded; when it doesn't (more
-    /// was missed than one page holds) it replaces the timeline, so no gap is ever shown as a continuous chat.
+    /// The newest page again (after a reconnect): merged when it reaches `anchorId` (the newest message shown
+    /// when it was asked for); when it doesn't (more was missed than one page holds) it replaces the timeline, so
+    /// no gap is ever shown as a continuous chat. Messages that arrived live meanwhile don't count as reaching.
     /// - Returns: whether anything new arrived.
     @discardableResult
-    mutating func merge(newest page: CursorPage<ChatMessage>) -> Bool {
-        let known = Set(messages.map(\.id))
-        let reachesLoaded = page.items.contains { known.contains($0.id) }
+    mutating func merge(newest page: CursorPage<ChatMessage>, anchorId: String?) -> Bool {
+        let reachesLoaded = anchorId.map { anchor in page.items.contains { $0.id == anchor } } ?? true
         if !messages.isEmpty, !reachesLoaded, page.hasMore {
             self = ChatTimeline(newest: page)
             return true

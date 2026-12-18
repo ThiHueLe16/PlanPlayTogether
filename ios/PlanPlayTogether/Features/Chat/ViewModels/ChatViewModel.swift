@@ -9,6 +9,8 @@ final class ChatViewModel {
     static let pageSize = 50
     /// "I'm typing" is sent at most this often (the server drops more anyway).
     static let typingInterval: TimeInterval = 3
+    /// Worth trying again by their code: refusals on the socket carry no HTTP status.
+    static let retryableCodes: Set<APIErrorCode?> = [.rateLimited, .internalError, .requestInProgress, .mediaNotReady]
 
     let context: PlanContext
     private(set) var state: AsyncState<ChatTimeline> = .idle
@@ -39,7 +41,12 @@ final class ChatViewModel {
     /// Bumped by every load: an older answer that arrives later is dropped.
     @ObservationIgnored private var generation = 0
     /// Sends waiting for their echo on the socket; resumed with `true` once it came or the server refused it.
-    @ObservationIgnored private var echoWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
+    /// The token ties a timeout to its own wait, so an old timer never ends a retry's wait.
+    @ObservationIgnored private var echoWaiters: [String: (token: UUID, continuation: CheckedContinuation<Bool, Never>)] = [:]
+    /// One read-marker request at a time; the newest message wins.
+    @ObservationIgnored private let readMarker = CoalescedRefresh()
+    /// One reload after reconnects at a time.
+    @ObservationIgnored private let reloader = CoalescedRefresh()
     @ObservationIgnored private var lastReadSent: String?
     @ObservationIgnored private var typingSentAt: Date?
     @ObservationIgnored private var typing = TypingTracker()
@@ -85,7 +92,7 @@ final class ChatViewModel {
         async let newestDone: Void = loadNewest()
         async let meDone: Void = loadMe()
         _ = await (newestDone, meDone)
-        await markRead()
+        await readMarker.run { await self.markRead() }
     }
 
     func loadOlder() async {
@@ -122,7 +129,6 @@ final class ChatViewModel {
         guard canSend else { return }
         let message = OutgoingMessage(content: .text(ChatDraft.normalized(draft)))
         draft = ""
-        typingSentAt = nil
         outgoing.append(message)
         await deliver(message.clientMsgId)
     }
@@ -147,6 +153,15 @@ final class ChatViewModel {
         await deliver(clientMsgId)
     }
 
+    /// The screen closes: messages that failed to send are dropped with their photo files (those still sending
+    /// finish on their own).
+    func leave() {
+        for message in outgoing where message.isFailed {
+            message.file.map { try? FileManager.default.removeItem(at: $0) }
+        }
+        outgoing.removeAll { $0.isFailed }
+    }
+
     /// Removes a message that failed to send.
     func discard(_ clientMsgId: String) {
         guard let index = outgoingIndex(clientMsgId), outgoing[index].isFailed else { return }
@@ -160,13 +175,15 @@ final class ChatViewModel {
         generation += 1
         let started = generation
         if state.value == nil { state = .loading }
+        // What was shown before asking: live messages that arrive meanwhile must not hide a gap.
+        let anchor = state.value?.newest?.id
         do {
             let page = try await services.repository.messages(
                 planId: context.planId, page: PageRequest(limit: Self.pageSize))
             guard started == generation else { return }
             refreshProblem = nil
             if var timeline = state.value {
-                timeline.merge(newest: page)
+                timeline.merge(newest: page, anchorId: anchor)
                 state = .loaded(timeline)
             } else {
                 state = .loaded(ChatTimeline(newest: page))
@@ -206,7 +223,7 @@ final class ChatViewModel {
 
     private func markUnavailable() {
         isUnavailable = true
-        for message in outgoing where !message.isFailed {
+        for message in outgoing {
             setFailed(message.clientMsgId, String(localized: "This plan was deleted, or you're no longer a member."),
                       canRetry: false)
         }
@@ -226,8 +243,11 @@ final class ChatViewModel {
             for try await event in stream {
                 switch event {
                 case .subscribed:
-                    // Whatever was sent while not subscribed (also since the first load).
-                    if state.value != nil { await load() }
+                    // Whatever was sent while not subscribed (also since the first load). Not awaited: live
+                    // messages and echoes keep being read meanwhile.
+                    if state.value != nil {
+                        Task { await reloader.run { await self.load() } }
+                    }
                 case .message(let data):
                     guard let message = try? JSONCoding.decoder().decode(ChatMessage.self, from: data) else { continue }
                     await received(message)
@@ -245,7 +265,8 @@ final class ChatViewModel {
         do {
             for try await event in stream {
                 guard case .message(let data) = event, let signal = PlanActivity.decode(data),
-                      signal.type == .typing, let actor = signal.actor, actor.id != myId else { continue }
+                      signal.type == .typing, let actor = signal.actor,
+                      let myId, actor.id != myId else { continue }   // until I know who I am, my own devices could show
                 typing.noteTyping(actor, at: now())
                 updateTyping()
                 scheduleTypingUpdate()
@@ -280,7 +301,8 @@ final class ChatViewModel {
         guard var timeline = state.value else { return }
         let isNew = timeline.insert(message)
         state = .loaded(timeline)
-        if isNew { await markRead() }
+        // Not awaited: the next message is read at once, and the request outlives the screen.
+        if isNew { Task { await readMarker.run { await self.markRead() } } }
     }
 
     // MARK: Private — sending
@@ -328,18 +350,23 @@ final class ChatViewModel {
     private func waitForEcho(_ clientMsgId: String) async -> Bool {
         let key = clientMsgId.lowercased()
         let timeout = echoTimeout
+        let token = UUID()
         return await withCheckedContinuation { continuation in
-            echoWaiters.removeValue(forKey: key)?.resume(returning: false)
-            echoWaiters[key] = continuation
+            echoWaiters.removeValue(forKey: key)?.continuation.resume(returning: false)
+            echoWaiters[key] = (token, continuation)
             Task { [weak self] in
                 try? await Task.sleep(for: timeout)
-                self?.settleEcho(key, settled: false)
+                self?.settleEcho(key, settled: false, token: token)
             }
         }
     }
 
-    private func settleEcho(_ clientMsgId: String, settled: Bool) {
-        echoWaiters.removeValue(forKey: clientMsgId.lowercased())?.resume(returning: settled)
+    /// Ends the wait for `clientMsgId`'s echo; with `token`, only if it is still that wait.
+    private func settleEcho(_ clientMsgId: String, settled: Bool, token: UUID? = nil) {
+        let key = clientMsgId.lowercased()
+        guard let waiter = echoWaiters[key], token == nil || waiter.token == token else { return }
+        echoWaiters[key] = nil
+        waiter.continuation.resume(returning: settled)
     }
 
     /// The server has the message: it leaves the outgoing list (and its photo file is deleted).
@@ -363,8 +390,11 @@ final class ChatViewModel {
         case .notPlanMember, .planNotFound, .planPurged:
             markUnavailable()
         case .validationFailed:
-            setFailed(clientMsgId, String(localized: "This message can't be sent: it contains characters that aren't allowed."),
-                      canRetry: false)
+            let onBody = error.serverError?.fieldErrors.contains { $0.field == "body" } ?? false
+            let message = onBody
+                ? String(localized: "This message can't be sent: it contains characters that aren't allowed.")
+                : (error.serverError?.message ?? String(localized: "The message wasn't sent."))
+            setFailed(clientMsgId, message, canRetry: false)
         case .mediaNotFound:
             // The upload is gone (expired before sending): the next try uploads the photo again.
             if let index = outgoingIndex(clientMsgId), case .image(let file, _) = outgoing[index].content {
@@ -373,7 +403,7 @@ final class ChatViewModel {
             setFailed(clientMsgId, String(localized: "The photo wasn't sent."), canRetry: true)
         default:
             let message = ErrorPresentation(error)?.message ?? String(localized: "The message wasn't sent.")
-            setFailed(clientMsgId, message, canRetry: error.isRetryable || error.code == .mediaNotReady)
+            setFailed(clientMsgId, message, canRetry: error.isRetryable || Self.retryableCodes.contains(error.code))
         }
     }
 

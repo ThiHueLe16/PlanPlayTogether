@@ -119,7 +119,19 @@ struct PlanDetailView: View {
                 } else {
                     comingSoon("Chat", systemImage: "bubble.left.and.bubble.right", badge: plan.unreadCount)
                 }
-                comingSoon("Expenses", systemImage: "banknote", detail: AttributedString(plan.currency))
+                if let expenses = sections.expenses {
+                    NavigationLink {
+                        expenses(plan.context)
+                    } label: {
+                        LabeledContent {
+                            Text(plan.currency)
+                        } label: {
+                            Label("Expenses", systemImage: "banknote")
+                        }
+                    }
+                } else {
+                    comingSoon("Expenses", systemImage: "banknote", detail: AttributedString(plan.currency))
+                }
             }
 
             Section {

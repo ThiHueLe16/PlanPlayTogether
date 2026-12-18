@@ -46,6 +46,7 @@ struct ChatView: View {
             await viewModel.load()
             await viewModel.run()
         }
+        .onDisappear { viewModel.leave() }
     }
 
     private var conversation: some View {
@@ -53,6 +54,7 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack(spacing: 4) {
                     olderMessages(proxy)
+                    // Not AsyncStateView's empty state: the composer must stay to write the first message.
                     if viewModel.rows.isEmpty {
                         ContentUnavailableView(
                             "No messages yet", systemImage: "bubble.left.and.bubble.right",
