@@ -201,7 +201,7 @@ final class ExpenseFormViewModel {
             let equal = draft.participants.map { ExpenseParticipantBody(userId: $0) }
             if let shares = SplitPreview.shares(total: total.amountMinor, type: .equal, participants: equal) {
                 for (userId, share) in shares where (draft.exactTexts[userId] ?? "").isEmpty {
-                    draft.exactTexts[userId] = ExpenseDraft.plainText(Money(amountMinor: share, currency: planCurrency))
+                    draft.exactTexts[userId] = AmountFieldText.plain(Money(amountMinor: share, currency: planCurrency))
                 }
             }
         }

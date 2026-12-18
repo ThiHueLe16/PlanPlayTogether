@@ -18,6 +18,7 @@ final class DependencyContainer {
     let itineraryRepository: any ItineraryRepository
     let chatRepository: any ChatRepository
     let expensesRepository: any ExpensesRepository
+    let settlementsRepository: any SettlementsRepository
     let currentUser: LiveCurrentUserProvider
     /// Who I am, for the feature screens (the live provider, or a fixed one with sample data).
     let me: any CurrentUserProvider
@@ -76,6 +77,7 @@ final class DependencyContainer {
             self.itineraryRepository = PreviewItineraryRepository()
             self.chatRepository = PreviewChatRepository()
             self.expensesRepository = PreviewExpensesRepository()
+            self.settlementsRepository = PreviewSettlementsRepository()
             self.me = PreviewCurrentUserProvider()
         } else {
             self.mediaUploader = LiveMediaUploader(api: apiClient)
@@ -85,6 +87,7 @@ final class DependencyContainer {
             self.itineraryRepository = LiveItineraryRepository(api: apiClient)
             self.chatRepository = LiveChatRepository(api: apiClient)
             self.expensesRepository = LiveExpensesRepository(api: apiClient)
+            self.settlementsRepository = LiveSettlementsRepository(api: apiClient)
             self.me = currentUser
         }
     }
@@ -106,6 +109,12 @@ final class DependencyContainer {
     var expenseServices: ExpenseServices {
         ExpenseServices(
             repository: expensesRepository, realtime: webSocket, currentUser: me, uploader: mediaUploader)
+    }
+
+    /// What the payment screens need.
+    var settlementServices: SettlementServices {
+        SettlementServices(
+            repository: settlementsRepository, realtime: webSocket, currentUser: me, uploader: mediaUploader)
     }
 
     /// What the chat screen needs.

@@ -111,13 +111,15 @@ struct ChatView: View {
         }
     }
 
-    /// Lines about an expense or event open it, when the app provides that screen.
+    /// Lines about an expense or event open it, and lines about a payment open the payments, when the app provides
+    /// that screen.
     private func opener(for ref: ChatRef?) -> (() -> Void)? {
         guard let ref, let navigation else { return nil }
         let link: PlanLink
         switch ref.type {
         case "EXPENSE": link = .expense(id: ref.id)
         case "EVENT": link = .event(id: ref.id)
+        case "SETTLEMENT": link = .payments
         default: return nil
         }
         guard links.offers(link) else { return nil }

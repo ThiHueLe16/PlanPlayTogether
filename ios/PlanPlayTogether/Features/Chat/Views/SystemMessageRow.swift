@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Something that happened in the plan (an expense added, someone joined …), written by the server.
-/// A line about an expense or event opens it when `onOpen` is given.
+/// A line about an expense, event or payment opens it when `onOpen` is given.
 struct SystemMessageRow: View {
     let message: ChatMessage
     var onOpen: (() -> Void)?
@@ -12,9 +12,17 @@ struct SystemMessageRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(message.body ?? "")   // without the chevron ("Forward")
                 .accessibilityIdentifier("system-line-\(message.id)")
-                .accessibilityHint(message.ref?.type == "EVENT" ? "Opens the event" : "Opens the expense")
+                .accessibilityHint(hint)
         } else {
             line(linked: false)
+        }
+    }
+
+    private var hint: String {
+        switch message.ref?.type {
+        case "EVENT": String(localized: "Opens the event")
+        case "SETTLEMENT": String(localized: "Opens the payments")
+        default: String(localized: "Opens the expense")
         }
     }
 

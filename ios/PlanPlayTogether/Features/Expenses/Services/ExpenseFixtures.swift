@@ -58,17 +58,18 @@ enum ExpenseFixtures {
 
     static let page = CursorPage(items: [dinner, ramen], nextCursor: nil)
 
+    /// Ben owes me (and sent a payment that waits for my confirmation); I owe Maya.
     static let balances = Balances(
         currency: "EUR",
         me: MyBalance(
-            net: eur(6_400), totalOwedToMe: eur(6_400), totalIOwe: eur(0),
+            net: eur(1_750), totalOwedToMe: eur(3_200), totalIOwe: eur(1_450),
             members: [
-                MemberBalance(user: ben, net: eur(3_200), pendingSettlementId: nil),
-                MemberBalance(user: maya, net: eur(3_200), pendingSettlementId: nil),
+                MemberBalance(user: ben, net: eur(3_200), pendingSettlementId: "s-pending"),
+                MemberBalance(user: maya, net: eur(-1_450), pendingSettlementId: nil),
             ]),
         groupPairs: [
             GroupPair(from: ben, to: anna, amount: eur(3_200)),
-            GroupPair(from: maya, to: anna, amount: eur(3_200)),
+            GroupPair(from: anna, to: maya, amount: eur(1_450)),
             GroupPair(from: maya, to: ben, amount: eur(930)),
         ])
 

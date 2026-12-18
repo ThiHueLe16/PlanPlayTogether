@@ -95,10 +95,11 @@ extension RootView {
             })
     }
 
-    /// Screens one feature opens in another (chat lines, an event's expenses).
+    /// Screens one feature opens in another (chat lines, an event's expenses, balances and payments).
     private var planLinks: PlanLinks {
         let itinerary = container.itineraryServices
         let expenses = container.expenseServices
+        let settlements = container.settlementServices
         return PlanLinks(
             // Opened from an old chat line, the target may be deleted already: say so instead of closing.
             expense: { context, expenseId in
@@ -122,6 +123,16 @@ extension RootView {
                         context: context, eventId: eventId, repository: expenses.repository,
                         realtime: expenses.realtime),
                     services: expenses, eventTitle: eventTitle))
+            },
+            balanceWith: { context, user in
+                AnyView(PairwiseBalanceView(
+                    viewModel: PairwiseBalanceViewModel(context: context, counterparty: user, services: settlements),
+                    services: settlements))
+            },
+            payments: { context in
+                AnyView(SettlementsView(
+                    viewModel: SettlementsViewModel(context: context, services: settlements),
+                    services: settlements))
             })
     }
 

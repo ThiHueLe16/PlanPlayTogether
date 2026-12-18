@@ -103,6 +103,90 @@ final class PlanNavigationUITests: XCTestCase {
         goBack(to: "Lisbon long weekend")
     }
 
+    // MARK: Balances and payments
+
+    /// Sample data: I owe Maya; Ben owes me and sent a payment that waits for my confirmation.
+    private let mayaId = "0193a000-0000-7000-8000-00000000000c"
+    private let benId = "0193a000-0000-7000-8000-00000000000b"
+
+    func testAMemberIOweOpensTheBalanceAndSettleUp() {
+        launch()
+        openBalances()
+
+        let maya = app.buttons["member-balance-\(mayaId)"]
+        XCTAssertTrue(maya.waitForExistence(timeout: 5), "a member row is a link")
+        maya.tap()
+        expectScreen("Maya Lindqvist")
+        XCTAssertTrue(app.staticTexts["What makes up this balance"].waitForExistence(timeout: 5))
+
+        let settleUp = app.buttons["settle-up"]
+        XCTAssertTrue(settleUp.waitForExistence(timeout: 5), "I owe Maya, so I can settle up")
+        settleUp.tap()
+        expectScreen("Pay Maya Lindqvist")
+        XCTAssertTrue(app.textFields["settle-up-amount"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()   // nothing changed: closes without asking
+        expectScreen("Maya Lindqvist")
+
+        // A confirmed payment is a line of the balance, and opens its detail.
+        let paid = app.buttons["pair-payment-s-confirmed"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 5), "a payment line is a link")
+        paid.tap()
+        expectScreen("Payment")
+        XCTAssertTrue(app.staticTexts["Coffee"].waitForExistence(timeout: 5), "its note")
+        app.buttons["Done"].tap()
+        expectScreen("Maya Lindqvist")
+
+        goBack(to: "Balances")
+    }
+
+    func testAPendingPaymentOpensFromTheMembersBalance() {
+        launch()
+        openBalances()
+
+        let ben = app.buttons["member-balance-\(benId)"]
+        XCTAssertTrue(ben.waitForExistence(timeout: 5))
+        ben.tap()
+        expectScreen("Ben Okafor")
+        XCTAssertFalse(app.buttons["settle-up"].exists, "Ben owes me: nothing for me to settle")
+
+        let pending = app.buttons["pending-settlement"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        pending.tap()
+        expectScreen("Payment")
+        XCTAssertTrue(app.buttons["settlement-confirm"].waitForExistence(timeout: 5), "I was paid, so I can confirm")
+        app.buttons["Done"].tap()
+        expectScreen("Ben Okafor")
+
+        // His rejected try is listed too, and opens.
+        let rejected = app.buttons["pair-payment-s-rejected"]
+        XCTAssertTrue(rejected.waitForExistence(timeout: 5))
+        rejected.tap()
+        expectScreen("Payment")
+        XCTAssertTrue(app.staticTexts["Nothing arrived on my account"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        expectScreen("Ben Okafor")
+    }
+
+    func testPaymentsOpenFromBalancesAndEachOpensItsDetail() {
+        launch()
+        openBalances()
+
+        let payments = app.buttons["Payments"]
+        XCTAssertTrue(payments.waitForExistence(timeout: 5))
+        payments.tap()
+        expectScreen("Payments")
+        XCTAssertTrue(app.staticTexts["Waiting for you"].waitForExistence(timeout: 5))
+
+        app.buttons["settlement-s-rejected"].tap()
+        expectScreen("Payment")
+        XCTAssertTrue(app.staticTexts["Nothing arrived on my account"].waitForExistence(timeout: 5), "the reason")
+        XCTAssertFalse(app.buttons["settlement-confirm"].exists, "a decided payment offers nothing")
+        app.buttons["Done"].tap()
+        expectScreen("Payments")
+
+        goBack(to: "Balances")
+    }
+
     // MARK: Settings
 
     func testSettingsAndDeletePlanOpen() {
@@ -135,6 +219,16 @@ final class PlanNavigationUITests: XCTestCase {
         openPlan()
         tapText("Itinerary")
         expectScreen("Itinerary")
+    }
+
+    private func openBalances() {
+        openPlan()
+        tapText("Expenses")
+        expectScreen("Expenses")
+        let balances = app.buttons["open-balances"]
+        XCTAssertTrue(balances.waitForExistence(timeout: 5))
+        balances.tap()
+        expectScreen("Balances")
     }
 
     private func tapText(_ text: String, file: StaticString = #filePath, line: UInt = #line) {

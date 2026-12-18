@@ -126,6 +126,7 @@ struct ExpensesView: View {
             NavigationLink(value: ExpenseRoute.balances) {
                 BalanceSummaryRow(me: balances.me)
             }
+            .accessibilityIdentifier("open-balances")
         }
     }
 

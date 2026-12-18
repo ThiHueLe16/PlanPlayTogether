@@ -40,7 +40,7 @@ struct ExpenseDraft: Hashable, Sendable {
     init(expense: ExpenseDetail) {
         let summary = expense.summary
         title = summary.title
-        amountText = Self.plainText(summary.original)
+        amountText = AmountFieldText.plain(summary.original)
         currency = summary.original.currency
         if summary.fx.source != .none {
             rateText = summary.fx.rate.string
@@ -50,17 +50,11 @@ struct ExpenseDraft: Hashable, Sendable {
         splitType = expense.splitType
         participants = Set(expense.splits.map(\.user.id))
         for split in expense.splits {
-            exactTexts[split.user.id] = Self.plainText(split.share)
+            exactTexts[split.user.id] = AmountFieldText.plain(split.share)
             if let weight = split.sharesWeight { shares[split.user.id] = weight }
         }
         eventId = summary.eventId
         receiptMediaId = expense.receiptMediaId
-    }
-
-    /// "12.5" for €12.50: what the parser reads back in any locale.
-    static func plainText(_ money: Money) -> String {
-        guard var amount = money.decimalAmount else { return "" }
-        return NSDecimalString(&amount, Locale(identifier: "en_US_POSIX"))
     }
 
     // MARK: Reading the draft
@@ -230,7 +224,7 @@ struct ExpenseDraft: Hashable, Sendable {
             if minor > Self.maxAmountMinor { return String(localized: "This amount is too large.") }
             return nil
         } catch {
-            return Self.message(for: error, currency: currency)
+            return AmountFieldText.problem(for: error, currency: currency)
         }
     }
 
@@ -267,18 +261,6 @@ struct ExpenseDraft: Hashable, Sendable {
             let formatter = MoneyFormatter(locale: locale)
             let typed = formatter.string(from: Money(amountMinor: sum, currency: planCurrency))
             return String(localized: "The amounts add up to \(typed), not \(formatter.string(from: total)).")
-        }
-    }
-
-    private static func message(for error: MoneyParser.Failure, currency: String) -> String {
-        switch error {
-        case .empty: String(localized: "Enter the amount.")
-        case .unsupportedCurrency: String(localized: "This currency isn't supported.")
-        case .notANumber: String(localized: "Enter an amount like 12.50.")
-        case .ambiguousSeparator: String(localized: "Type it without a thousands separator, e.g. 1250.")
-        case .tooManyDecimals(let allowed) where allowed == 0: String(localized: "\(currency) has no decimals.")
-        case .tooManyDecimals(let allowed): String(localized: "At most \(allowed) decimals in \(currency).")
-        case .tooLarge: String(localized: "This amount is too large.")
         }
     }
 }
