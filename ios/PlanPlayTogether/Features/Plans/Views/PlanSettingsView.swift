@@ -13,6 +13,7 @@ struct PlanSettingsView: View {
     @State private var sheet: Sheet?
     @State private var memberToRemove: PlanMember?
     @State private var isConfirmingLeave = false
+    @Environment(\.notificationScreens) private var notificationScreens
 
     private let repositories: PlanScreenRepositories
 
@@ -27,6 +28,7 @@ struct PlanSettingsView: View {
                 ownerSection
             }
             membersSection
+            notificationScreens.planMute?(viewModel.plan.id)
             leaveSection
         }
         .navigationTitle("Plan settings")

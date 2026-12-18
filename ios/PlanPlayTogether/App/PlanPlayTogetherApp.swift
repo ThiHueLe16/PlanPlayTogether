@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct PlanPlayTogetherApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var container: DependencyContainer
 
     init() {
@@ -23,7 +24,8 @@ struct PlanPlayTogetherApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(container: container)
+            RootView(container: container, router: appDelegate.router, chatOnScreen: appDelegate.chatOnScreen)
+                .task { appDelegate.connect(container.pushRegistrar) }
         }
     }
 }

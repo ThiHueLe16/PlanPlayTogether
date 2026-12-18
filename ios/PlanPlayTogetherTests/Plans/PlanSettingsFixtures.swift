@@ -18,7 +18,7 @@ enum PlanSettingsFixtures {
         return PlanDetail(
             id: base.id, title: title, destination: destination, description: description,
             startDate: base.startDate, endDate: endDate, currency: base.currency, coverUrl: coverUrl,
-            memberAvatars: base.memberAvatars, memberCount: memberCount, unreadCount: base.unreadCount,
+            memberAvatars: base.memberAvatars, memberCount: memberCount, unread: base.unread,
             myNetBalance: base.myNetBalance, days: base.days, myRole: myRole, createdBy: base.createdBy,
             version: version)
     }

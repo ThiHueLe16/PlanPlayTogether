@@ -13,6 +13,7 @@ struct ChatView: View {
     @Environment(\.planLinks) private var links
     @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
     @Environment(\.isPresented) private var isPresented
+    @Environment(ChatOnScreen.self) private var chatOnScreen: ChatOnScreen?
 
     init(viewModel: ChatViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -51,6 +52,9 @@ struct ChatView: View {
         }
         // Not onDisappear: opening a linked screen keeps the chat underneath; only really leaving drops failed
         // messages. (Torn down without being popped, the view model deletes their files when it goes away.)
+        // A screen opened over the chat hides it: then its messages show banners again.
+        .onAppear { chatOnScreen?.shows(planId: viewModel.context.planId) }
+        .onDisappear { chatOnScreen?.hides(planId: viewModel.context.planId) }
         .onChange(of: isPresented) { _, presented in
             if !presented { viewModel.leave() }
         }

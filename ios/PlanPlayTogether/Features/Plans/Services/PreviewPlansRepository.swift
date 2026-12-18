@@ -1,6 +1,14 @@
-/// For previews: fixed plans, instant answers.
-struct PreviewPlansRepository: PlansRepository {
-    var plans: [PlanSummary] = [PlanFixtures.lisbon, PlanFixtures.tokyo, PlanFixtures.hike]
+import os
+
+/// For previews and sample data: fixed plans, instant answers. Remembers which sections were opened, so their badges
+/// stay cleared like on the server.
+final class PreviewPlansRepository: PlansRepository {
+    private let plans: [PlanSummary]
+    private let seen = OSAllocatedUnfairLock(initialState: Set<PlanSeenSection>())
+
+    init(plans: [PlanSummary] = [PlanFixtures.lisbon, PlanFixtures.tokyo, PlanFixtures.hike]) {
+        self.plans = plans
+    }
 
     func plans(_ page: PageRequest) async throws(APIError) -> CursorPage<PlanSummary> {
         CursorPage(items: plans, nextCursor: nil)
@@ -11,7 +19,16 @@ struct PreviewPlansRepository: PlansRepository {
     }
 
     func plan(id: String) async throws(APIError) -> PlanDetail {
-        PlanFixtures.lisbonDetail
+        let plan = PlanFixtures.lisbonDetail
+        var unread = plan.unread
+        for section in seen.withLock({ $0 }) {
+            unread = unread.clearing(section == .itinerary ? .itinerary : .expenses)
+        }
+        return plan.with(unread: unread)
+    }
+
+    func markSeen(planId: String, section: PlanSeenSection) async throws(APIError) {
+        _ = seen.withLock { $0.insert(section) }
     }
 
     func members(planId: String) async throws(APIError) -> [PlanMember] {

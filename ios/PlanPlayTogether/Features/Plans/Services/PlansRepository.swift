@@ -8,6 +8,9 @@ protocol PlansRepository: Sendable {
 
     func plan(id: String) async throws(APIError) -> PlanDetail
 
+    /// Clears the section's unread count (I opened it).
+    func markSeen(planId: String, section: PlanSeenSection) async throws(APIError)
+
     /// The plan's ACTIVE members.
     func members(planId: String) async throws(APIError) -> [PlanMember]
 }

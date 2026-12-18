@@ -4,6 +4,10 @@ import UIKit
 /// Switches the whole screen on the coordinator's root state.
 struct RootView: View {
     let container: DependencyContainer
+    /// A tapped notification, until the plans screen opens it.
+    var router = NotificationRouter()
+    /// The chat on screen, whose messages show no banner.
+    var chatOnScreen = ChatOnScreen()
 
     @Environment(\.scenePhase) private var scenePhase
     /// The last lifecycle step; each new one waits for it, so a quick background → active can't run out of order.
@@ -33,11 +37,23 @@ struct RootView: View {
                     pendingInvite: $pendingInvite,
                     onSignOut: { await container.coordinator.signOut() })
                     .environment(\.planLinks, planLinks)
+                    .environment(\.notificationScreens, notificationScreens)
             }
         }
-        .onChange(of: container.coordinator.root) { _, root in
+        .environment(router)
+        .environment(chatOnScreen)
+        .environment(container.pushRegistrar)
+        .onChange(of: container.coordinator.root, initial: true) { _, root in
             // A link that arrived while launching is moot once a stored session was restored.
             if root == .signedIn || root == .needsProfile { magicLinkToken = nil }
+            if root == .signedIn {
+                runInOrder { await container.pushRegistrar.signedIn() }
+            }
+            if root == .signedOut { router.clear() }
+        }
+        .onChange(of: router.pending) { _, pending in
+            // A notification for the previous user, tapped while signed out, isn't for whoever signs in next.
+            if pending != nil, container.coordinator.root == .signedOut { router.clear() }
         }
         .onOpenURL { url in
             if let invite = InviteReference(url: url) {
@@ -61,6 +77,8 @@ struct RootView: View {
                 runInOrder {
                     await container.coordinator.start()
                     await container.webSocket.resume()
+                    // The permission may have changed in Settings meanwhile.
+                    await container.pushRegistrar.refresh()
                 }
             case .background:
                 runInOrder { await container.webSocket.suspend() }
@@ -92,6 +110,19 @@ extension RootView {
                     viewModel: ExpensesViewModel(
                         context: context, repository: expenses.repository, realtime: expenses.realtime),
                     services: expenses))
+            })
+    }
+
+    /// The notification screens, from the Notifications feature.
+    private var notificationScreens: NotificationScreens {
+        let registrar = container.pushRegistrar
+        let repository = container.notificationsRepository
+        return NotificationScreens(
+            prePrompt: { done in AnyView(NotificationPrePromptSheet(registrar: registrar, done: done)) },
+            settings: { AnyView(NotificationSettingsView(registrar: registrar)) },
+            planMute: { planId in
+                AnyView(PlanNotificationsSection(viewModel: PlanNotificationsViewModel(
+                    planId: planId, repository: repository)))
             })
     }
 

@@ -62,6 +62,8 @@ struct PlanDetailView: View {
         }
         // Also runs on coming back from a pushed screen: chat (unread count), settings (members), expenses (balance).
         .task { await viewModel.load() }
+        // Only while this screen is on top: a section pushed over it is seen anyway.
+        .task { await viewModel.followActivity() }
     }
 
     private func content(_ plan: PlanDetail) -> some View {
@@ -78,10 +80,13 @@ struct PlanDetailView: View {
                 }
                 if sections.itinerary != nil {
                     NavigationLink(value: PlanSectionRoute.itinerary) {
-                        LabeledContent {
-                            Text("^[\(plan.days.count) day](inflect: true)")
-                        } label: {
+                        HStack {
                             Label("Itinerary", systemImage: "calendar")
+                            Spacer()
+                            UnreadBadge(count: plan.unread.itinerary, kind: .updates)
+                                .accessibilityIdentifier("unread-itinerary")
+                            Text("^[\(plan.days.count) day](inflect: true)")
+                                .foregroundStyle(.secondary)
                         }
                     }
                 } else {
@@ -93,18 +98,22 @@ struct PlanDetailView: View {
                         HStack {
                             Label("Chat", systemImage: "bubble.left.and.bubble.right")
                             Spacer()
-                            UnreadBadge(count: plan.unreadCount)
+                            UnreadBadge(count: plan.unread.chat)
+                                .accessibilityIdentifier("unread-chat")
                         }
                     }
                 } else {
-                    comingSoon("Chat", systemImage: "bubble.left.and.bubble.right", badge: plan.unreadCount)
+                    comingSoon("Chat", systemImage: "bubble.left.and.bubble.right", badge: plan.unread.chat)
                 }
                 if sections.expenses != nil {
                     NavigationLink(value: PlanSectionRoute.expenses) {
-                        LabeledContent {
-                            Text(plan.currency)
-                        } label: {
+                        HStack {
                             Label("Expenses", systemImage: "banknote")
+                            Spacer()
+                            UnreadBadge(count: plan.unread.expenses, kind: .updates)
+                                .accessibilityIdentifier("unread-expenses")
+                            Text(plan.currency)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 } else {
@@ -164,9 +173,9 @@ struct PlanDetailView: View {
     private func section(_ route: PlanSectionRoute) -> some View {
         if let plan = viewModel.detail.value {
             switch route {
-            case .itinerary: sections.itinerary?(plan.context)
-            case .chat: sections.chat?(plan.context)
-            case .expenses: sections.expenses?(plan.context)
+            case .itinerary: sections.itinerary?(plan.context).modifier(SeenTracking(route: route, viewModel: viewModel))
+            case .chat: sections.chat?(plan.context).modifier(SeenTracking(route: route, viewModel: viewModel))
+            case .expenses: sections.expenses?(plan.context).modifier(SeenTracking(route: route, viewModel: viewModel))
             case .settings:
                 PlanSettingsView(
                     viewModel: PlanSettingsViewModel(

@@ -13,8 +13,8 @@ struct PlanSummary: Decodable, Hashable, Sendable, Identifiable {
     /// The first 4 members.
     let memberAvatars: [UserSummary]
     let memberCount: Int
-    /// Capped at 100 by the server ("99+").
-    let unreadCount: Int
+    /// Per section; the row shows their sum.
+    let unread: PlanUnread
     /// Signed, in the plan currency: + owed to me, − I owe.
     let myNetBalance: Money
 }

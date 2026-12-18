@@ -4,6 +4,8 @@ struct PlanScreenRepositories: Sendable {
     let invites: any InvitesRepository
     let settings: any PlanSettingsRepository
     let uploader: any MediaUploader
+    /// New messages and change signals, for the badges on the plan screen; `nil` in previews.
+    var realtime: (any RealtimeClient)? = nil
 
     static let preview = PlanScreenRepositories(
         plans: PreviewPlansRepository(), invites: PreviewInvitesRepository(),

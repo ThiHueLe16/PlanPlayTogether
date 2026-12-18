@@ -8,6 +8,7 @@ import com.planplaytogether.auth.repository.OtpChallengeRepository;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.error.FieldErrorDetail;
+import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -15,15 +16,18 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * {@code POST /auth/otp/request}: validates the identifier, applies the send limit, stores a new challenge (code and
- * magic token hashed) and delivers it; earlier open challenges of the identifier are closed. The answer is the same whether or not an account exists, so the endpoint
- * does not reveal who is registered. Not transactional: the challenge is committed before the slow send.
+ * {@code POST /auth/otp/request}: validates the identifier, applies the limits (per client address, per identifier,
+ * and for SMS the global hourly budget), stores a new challenge (code and magic token hashed) and delivers it;
+ * earlier open challenges of the identifier are closed. The answer is the same whether or not an account exists, so
+ * the endpoint does not reveal who is registered. Not transactional: the challenge is committed before the slow send.
  */
 @Service
 public class OtpChallengeService {
 
     private final IdentifierNormalizer normalizer;
     private final OtpSendRateLimiter rateLimiter;
+    private final OtpIpRateLimiter ipLimiter;
+    private final SmsBudget smsBudget;
     private final SecretGenerator secrets;
     private final OtpCodeHasher codeHasher;
     private final TokenHasher tokenHasher;
@@ -37,11 +41,13 @@ public class OtpChallengeService {
     private final Clock clock;
 
     public OtpChallengeService(IdentifierNormalizer normalizer, OtpSendRateLimiter rateLimiter,
-            SecretGenerator secrets, OtpCodeHasher codeHasher, TokenHasher tokenHasher,
-            OtpChallengeRepository challenges, EmailOtpSender emailSender, SmsSender smsSender,
+            OtpIpRateLimiter ipLimiter, SmsBudget smsBudget, SecretGenerator secrets, OtpCodeHasher codeHasher,
+            TokenHasher tokenHasher, OtpChallengeRepository challenges, EmailOtpSender emailSender, SmsSender smsSender,
             OtpProperties properties, Clock clock) {
         this.normalizer = normalizer;
         this.rateLimiter = rateLimiter;
+        this.ipLimiter = ipLimiter;
+        this.smsBudget = smsBudget;
         this.secrets = secrets;
         this.codeHasher = codeHasher;
         this.tokenHasher = tokenHasher;
@@ -52,13 +58,25 @@ public class OtpChallengeService {
         this.clock = clock;
     }
 
-    public IssuedOtpChallenge request(OtpChannel channel, String rawIdentifier) {
+    /**
+     * The client's address counts first, before the identifier is even read: a client spraying numbers or junk uses
+     * up its own allowance, not the identifiers'. A used-up SMS budget refuses before the identifier's sends are counted;
+     * the budget itself counts last, only for codes about to be sent.
+     */
+    public IssuedOtpChallenge request(OtpChannel channel, String rawIdentifier, InetAddress client) {
         if (channel == OtpChannel.SMS && !smsSender.available()) {
             throw new DomainException(ErrorCode.VALIDATION_FAILED, "Sign-in by SMS is not available yet. Use email.",
                     Map.of("fieldErrors", List.of(new FieldErrorDetail("channel", "SMS is not available"))));
         }
+        ipLimiter.acquire(client);
         String identifier = normalizer.normalize(channel, rawIdentifier);
+        if (channel == OtpChannel.SMS) {
+            smsBudget.checkAvailable();   // a paused budget must not use up the user's own sends
+        }
         rateLimiter.acquire(channel, identifier);
+        if (channel == OtpChannel.SMS) {
+            smsBudget.acquire();
+        }
 
         String code = secrets.sixDigitCode();
         String magicToken = channel == OtpChannel.EMAIL ? secrets.urlSafeToken() : null;

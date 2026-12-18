@@ -16,6 +16,8 @@ final class AppCoordinator {
     private(set) var root: Root = .launching
 
     @ObservationIgnored private let session: AuthSession
+    /// Runs when the user signs out, while the session still works (unregistering this device's pushes).
+    @ObservationIgnored private let beforeSignOut: @Sendable () async -> Void
     /// Tears down what belongs to the signed-in user (the realtime socket) whenever the app moves to signed out.
     @ObservationIgnored private let onSignedOut: @Sendable () async -> Void
     /// Revokes a signed-out session's refresh token on the server (`POST /auth/logout`, best effort).
@@ -30,11 +32,13 @@ final class AppCoordinator {
 
     init(
         session: AuthSession,
+        beforeSignOut: @escaping @Sendable () async -> Void = {},
         onSignedOut: @escaping @Sendable () async -> Void = {},
         revokeSession: @escaping @Sendable (_ refreshToken: String) async -> Void = { _ in },
         profileComplete: @escaping @Sendable () async -> Bool? = { nil }
     ) {
         self.session = session
+        self.beforeSignOut = beforeSignOut
         self.onSignedOut = onSignedOut
         self.revokeSession = revokeSession
         self.profileComplete = profileComplete
@@ -88,9 +92,10 @@ final class AppCoordinator {
         root = .signedIn
     }
 
-    /// The user signs out: the tokens are dropped at once (this works offline too), then the server is told to end
-    /// the session.
+    /// The user signs out: `beforeSignOut` gets a short moment with the session, then the tokens are dropped (this
+    /// works offline too), then the server is told to end the session.
     func signOut() async {
+        await beforeSignOut()
         beginNewEpoch()
         let refreshToken = await session.signOut()
         root = .signedOut

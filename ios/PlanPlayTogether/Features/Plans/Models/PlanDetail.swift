@@ -12,7 +12,8 @@ struct PlanDetail: Decodable, Hashable, Sendable, Identifiable {
     let coverUrl: URL?
     let memberAvatars: [UserSummary]
     let memberCount: Int
-    let unreadCount: Int
+    /// Per section, for the badges on the plan screen.
+    let unread: PlanUnread
     let myNetBalance: Money
     /// Every day from start to end.
     let days: [CalendarDate]
@@ -33,6 +34,15 @@ struct PlanDetail: Decodable, Hashable, Sendable, Identifiable {
         PlanSummary(
             id: id, title: title, destination: destination, startDate: startDate, endDate: endDate,
             currency: currency, coverUrl: coverUrl, memberAvatars: memberAvatars, memberCount: memberCount,
-            unreadCount: unreadCount, myNetBalance: myNetBalance)
+            unread: unread, myNetBalance: myNetBalance)
+    }
+
+    /// The same plan with other unread counts (a section was opened).
+    func with(unread: PlanUnread) -> PlanDetail {
+        PlanDetail(
+            id: id, title: title, destination: destination, description: description, startDate: startDate,
+            endDate: endDate, currency: currency, coverUrl: coverUrl, memberAvatars: memberAvatars,
+            memberCount: memberCount, unread: unread, myNetBalance: myNetBalance, days: days, myRole: myRole,
+            createdBy: createdBy, version: version)
     }
 }

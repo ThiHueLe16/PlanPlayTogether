@@ -1,3 +1,4 @@
+import os
 import Foundation
 import Testing
 @testable import PlanPlayTogether
@@ -62,6 +63,24 @@ struct AppCoordinatorTests {
         await coordinator.sessionEnded()
         #expect(signedOut.value == 2)
         #expect(coordinator.root == .signedOut)
+    }
+
+    @Test func beforeSignOutStillHasTheSessionButALostSessionSkipsIt() async {
+        let store = InMemoryTokenStore(tokens)
+        let tokensBefore = OSAllocatedUnfairLock<[AuthTokens?]>(initialState: [])
+        let session = AuthSession(store: store) { _ throws(APIError) in throw .sessionEnded }
+        let coordinator = AppCoordinator(
+            session: session, beforeSignOut: { tokensBefore.withLock { $0.append(store.load()) } })
+        await coordinator.start()
+
+        await coordinator.signOut()
+        #expect(tokensBefore.withLock { $0 } == [tokens], "runs while the tokens are still there")
+        #expect(store.load() == nil)
+
+        await coordinator.didSignIn(tokens, profileComplete: true)
+        await session.signOut()
+        await coordinator.sessionEnded()
+        #expect(tokensBefore.withLock { $0 }.count == 1, "the server ended it: nothing to tell it")
     }
 
     @Test func aLockedKeychainKeepsLaunchingUntilItCanBeRead() async {

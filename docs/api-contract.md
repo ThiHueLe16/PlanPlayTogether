@@ -69,19 +69,25 @@ false`, e.g. right after the first sign-in); clients then show a neutral placeho
 // AuthResponse
 { "accessToken": "eyJ…", "refreshToken": "…", "expiresIn": 900, "user": UserProfile, "isNewUser": true }
 ```
-Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier per 15 min. Magic link:
+Rules: code is 6 digits, valid 10 min, 5 attempts; max 3 sends per identifier per 15 min; max 30 `otp/request` calls per client address per hour (IPv6: per /64); max 100 SMS
+sends per hour for the whole server (`SMS_MAX_SENDS_PER_HOUR`). Magic link:
 `https://ppt.app/auth/verify?token=…` (Debug iOS builds only: `ppt://auth/verify?token=…`; Release builds register no custom scheme — Universal Links, Phase 4).
 
 - **Identifiers.** `EMAIL`: trimmed and lower-cased. `SMS`: E.164 after removing spaces, `-`, `.`, `(`, `)` (`"+49 151 1234-5678"` → `"+4915112345678"`).
   Anything else → `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "identifier"`. The account is created on the
   first successful verify (`isNewUser: true`); `otp/request` answers the same whether or not an account exists.
 - **`otp/request`:** a new request, once its code was sent, closes the identifier's earlier challenges — only the
-  newest code and link work (older ones answer `410 OTP_EXPIRED`). Errors: 4th send within the window → `429 RATE_LIMITED` with `Retry-After`
+  newest code and link work (older ones answer `410 OTP_EXPIRED`). Errors: 4th send within the window, or the client address
+  over its hourly limit (counted before the identifier is checked, so identifiers that fail normalisation count too) → `429 RATE_LIMITED` with `Retry-After`
   (seconds) and `details.retryAfterSeconds`; `channel: "SMS"` while the server has no SMS provider →
   `400 VALIDATION_FAILED` with `details.fieldErrors[0].field = "channel"` (the app offers email instead); a number the
   SMS provider refuses (not a mobile number, unsubscribed, a country we cannot send to) → `400 VALIDATION_FAILED` on
-  `identifier`; the provider failing → `503 SMS_UNAVAILABLE` with `Retry-After: 30` (try again or use email). A
-  failed send uses up the send, and the previous code stays valid.
+  `identifier`; the provider failing → `503 SMS_UNAVAILABLE` with `Retry-After: 30` (try again or use email); the
+  server-wide SMS budget used up → `503 SMS_UNAVAILABLE` with `Retry-After` until the budget window ends (email still works; while
+  the budget is used up, SMS requests don't count against the identifier's sends). A
+  failed send uses up the send, and the previous code stays valid. The client address is the TCP peer; behind a proxy,
+  `X-Forwarded-For` is read only from proxies listed in `TRUSTED_PROXIES` (`ppt.http.trusted-proxies`, IPs or CIDRs);
+  the container's own forwarded-header handling is off (`server.forward-headers-strategy: none`).
 - **`otp/verify` errors:** every call, right or wrong, uses one of the 5 attempts. Wrong code or unknown `challengeId` →
   `400 OTP_INVALID` (`details.remainingAttempts` when the challenge exists); code expired or challenge already used (by a
   code or its magic link) → `410 OTP_EXPIRED`; attempts used up → `429 OTP_TOO_MANY_ATTEMPTS` with `Retry-After` = seconds
@@ -159,7 +165,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 // PlanSummary
 { "id", "title", "destination", "startDate", "endDate", "currency": "EUR", "coverUrl"?,
   "memberAvatars": [UserSummary] /* first 4 */, "memberCount": 5, "unreadCount": 3,
-  "myNetBalance": Money /* signed: + owed to me, − I owe */ }
+  "unread": { "chat": 1, "itinerary": 1, "expenses": 1 }, "myNetBalance": Money /* signed: + owed to me, − I owe */ }
 
 // PlanDetail = PlanSummary + 
 { "description", "days": ["2026-12-12", "2026-12-13", "2026-12-14"], "myRole": "OWNER"|"MEMBER",
@@ -171,6 +177,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
 | `POST /plans` **(idem)** | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
 | `GET /plans/{planId}` | member | – | `PlanDetail` |
+| `PUT /plans/{planId}/seen/{section}` | member | – (`section` = `itinerary` \| `expenses`) | `204`; clears that section's `unread` count (the chat uses its read marker, §9). Another section → `400 VALIDATION_FAILED` on field `section` |
 | `PATCH /plans/{planId}` | OWNER | any of the create fields + `version` (`coverMediaId`: id / `null` / absent, see **Cover**) | `PlanDetail`. Shrinking dates that orphan events → `422 EVENT_OUTSIDE_PLAN_DATES` with `details.eventIds`. `currency` can change only while the plan has no expenses or settlements (incl. soft-deleted ones), else `409 PLAN_CURRENCY_LOCKED` — stored amounts are in the plan currency |
 | `GET /plans/{planId}/deletion-preview` | OWNER | – | `{"eventCount", "photoCount", "expenseCount", "messageCount", "openBalances": [{"from": UserSummary, "to": UserSummary, "amount": Money}]}` |
 | `DELETE /plans/{planId}` | OWNER | `{"confirmTitle": "Munich Weekend"}` | `200 {"deletedAt", "purgeAfter"}`; title mismatch → `422 CONFIRMATION_MISMATCH` |
@@ -194,10 +201,17 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 - **`POST /plans`** is **(idem)** (§1): a create whose answer was lost is retried with the same key and gets the
   same plan back instead of a second one. A retry with the same key but a changed body answers
   `422 IDEMPOTENCY_KEY_REUSED`, which means the first create succeeded (reload the plan list). A replayed
-  `PlanDetail` is a snapshot from the first create: `version`, `myRole`, `unreadCount`, `myNetBalance` and `coverUrl`
+  `PlanDetail` is a snapshot from the first create: `version`, `myRole`, `unreadCount`, `unread`, `myNetBalance` and `coverUrl`
   may be out of date and the plan may have been deleted since — reload it with `GET /plans/{planId}`.
 - **`GET /plans`:** `limit` 1–100 (else `400`, field `limit`); a malformed `cursor` → `400` (field `cursor`); an empty `cursor=` means the first page.
-  `unreadCount`: chat messages newer than my read marker (§9) and my (latest) join, not sent by me and not SYSTEM messages about my own membership; capped at 100 (show "99+").
+  `unread` (also on `PlanDetail`), each counted only after my (latest) join and capped at 100 (show "99+"):
+  `chat` = TEXT/IMAGE messages newer than my read marker (§9), not sent by me, plus the SYSTEM lines about members
+  (joined/left/removed; not my own join) — the other SYSTEM lines count in their sections;
+  `itinerary` = events others added, edited (incl. photos and who's going) or removed since my last `seen/itinerary`;
+  `expenses` = expenses and payments others added, edited, deleted, confirmed… since my last `seen/expenses`.
+  Both section counts are things, not changes: an event edited three times counts once. They follow changes shortly
+  (recorded asynchronously, like SYSTEM messages); changes older than 90 days no longer count. `unreadCount` =
+  `chat + itinerary + expenses` (the plan list badge).
 - **Cover.** `coverMediaId` is a `PLAN_COVER` upload (§5) of the caller: on create, or in `PATCH` by the OWNER (an id
   replaces the cover, `null` removes it, absent keeps it; sending the current cover changes nothing). A replaced or
   removed cover's file is deleted. Errors: `404 MEDIA_NOT_FOUND` / `422 MEDIA_NOT_READY` with `details.field` =
@@ -459,7 +473,7 @@ Rules (REST and STOMP alike):
   shortly after the change (written asynchronously). Edits of expenses and events are only signalled (§10), never
   written to the chat.
 - `read`: the message must belong to the plan (`404 MESSAGE_NOT_FOUND`); the marker only moves forward, so calls from
-  several devices in any order are fine. It drives `unreadCount` (§6).
+  several devices in any order are fine. It drives `unread.chat` (§6).
 
 ## 10. WebSocket (STOMP)
 
@@ -475,7 +489,7 @@ Heartbeats: the server offers 10 s / 10 s.
 | client → server | `/app/plans/{planId}/messages` | `{"clientMsgId", "type": "TEXT"\|"IMAGE", "body"?, "mediaId"?}` |
 | client → server | `/app/plans/{planId}/typing` | `{}` (≤ 1 per 3 s per user and plan; extra signals are dropped) |
 | server → client | `/topic/plans/{planId}/messages` | `ChatMessage` |
-| server → client | `/topic/plans/{planId}/activity` | `{"type": "EVENT_CHANGED"\|"EXPENSE_CHANGED"\|"BALANCES_CHANGED"\|"SETTLEMENT_CHANGED"\|"MEMBER_CHANGED"\|"PLAN_DELETED"\|"TYPING", "entityId"?, "actor": UserSummary}` — a signal to refetch, not the data itself |
+| server → client | `/topic/plans/{planId}/activity` | `{"type": "EVENT_CHANGED"\|"EXPENSE_CHANGED"\|"BALANCES_CHANGED"\|"SETTLEMENT_CHANGED"\|"MEMBER_CHANGED"\|"PLAN_DELETED"\|"TYPING", "entityId"?, "actor": UserSummary}` — a signal to refetch, not the data itself; sent only after the change (incl. the `unread` counts, §6) was committed, so a refetch sees it |
 | server → client | `/user/queue/errors` | error envelope: a refused message (`details.clientMsgId`; the connection stays open), or `NOT_PLAN_MEMBER` with `details.planId` when my subscriptions to a plan were dropped |
 
 SUBSCRIBE to `/topic/plans/{planId}/messages|activity` is allowed only for ACTIVE members; besides those only
@@ -530,4 +544,40 @@ The broker runs in-process (one backend node); scaling out needs a STOMP broker 
 | 422 | `EVENT_OUTSIDE_PLAN_DATES` | Event day outside plan dates |
 | 429 | `OTP_TOO_MANY_ATTEMPTS`, `RATE_LIMITED` | `Retry-After` header set |
 | 500 | `INTERNAL_ERROR` | Unexpected; `traceId` for support |
-| 503 | `SMS_UNAVAILABLE` | The SMS provider could not be reached or failed (`otp/request`); offer email |
+| 503 | `SMS_UNAVAILABLE` | The SMS provider could not be reached or failed, or the hourly SMS budget is used up (`otp/request`); `Retry-After` set; offer email |
+
+## 12. Push notifications
+
+| Method & path | Who | Request | Response |
+|---|---|---|---|
+| `PUT /devices` | me | `{"token", "environment": "SANDBOX"\|"PRODUCTION"}` (Debug builds: `SANDBOX`) | `204`. `token` = the APNs device token as hex, even length, 32–200 chars, any case, else `400` on field `token`. A token registered by someone else moves to me (last sign-in on that device wins) and their queued notifications for it are dropped. I keep my newest 10 devices |
+| `POST /devices/unregister` | me | `{"token"}` | `204`, also when the token is unknown or not mine (then nothing changes) |
+| `GET /plans/{planId}/notifications` | member | – | `{"muted": false}` |
+| `PUT /plans/{planId}/notifications` | member | `{"muted": true}` | `{"muted": true}`; `muted` required (`400`) |
+
+- **The app** registers its token whenever notifications are allowed (iOS settings) and on every launch while they
+  are; it calls `POST /devices/unregister` **before** `POST /auth/logout` and when the user turned notifications off.
+  Tokens travel only in bodies, never in URLs (those get logged). The server never learns the iOS permission
+  itself — no registered device, no pushes. Known gap: a sign-out that never reached the server leaves the device
+  registered until it registers for someone else (the app also unregisters from APNs on sign-out, which retires the
+  token).
+- **What notifies whom** (never the one who did it; edits don't notify; membership and mute are checked again when
+  sending, so former members and muted plans get nothing; a mute is kept when leaving and rejoining):
+  chat TEXT/IMAGE → all other members (`CHAT`); expense added (`EXPENSE`) or deleted (`PLAN`); event added (`EVENT`)
+  or removed (`PLAN`); member joined (`PLAN`); plan deleted (`PLAN`); payment recorded → only its creditor,
+  confirmed/rejected → only its debtor, cancelled → only its creditor (`SETTLEMENT`).
+- **Texts** are English snapshots: title = the plan's title, body e.g. `Anna: See you at 8!`, `Ben added “Taxi” ·
+  EUR 24.00`, `Ben says they paid you EUR 32.00. Check the proof and confirm.` Message previews are cut at 180
+  characters. (The user hides previews with iOS's own "Show Previews" setting.)
+- **Payload** (APNs):
+  ```jsonc
+  { "aps": { "alert": { "title": "Lisbon", "body": "Anna: See you at 8!" }, "thread-id": "<planId>", "sound": "default" },
+    "planId": "<planId>", "target": { "type": "CHAT"|"EVENT"|"EXPENSE"|"SETTLEMENT"|"PLAN", "id"?: "<uuid>" } }
+  ```
+  `thread-id` groups a plan's notifications; `apns-collapse-id` = a per-notification id, so a retried send replaces
+  rather than repeats. Tapping opens the target in its plan (`PLAN`: the plan screen; a plan that is gone shows
+  "Plan not available").
+- **Delivery** is asynchronous (seconds), at least once (a server crash mid-send can repeat one); a failing send is
+  retried with backoff (30 s doubling, ≤ 1 h, 8 attempts) to the devices that didn't get it; tokens the provider
+  rejects are forgotten. A change replayed within 7 days queues nothing twice. Server setting `PUSH_PROVIDER`: `none` (default: nothing is sent) |
+  `log` (dev/test: logged without token or text) | `apns` (not built yet — needs an Apple Developer account).

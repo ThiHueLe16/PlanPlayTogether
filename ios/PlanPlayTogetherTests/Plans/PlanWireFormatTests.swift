@@ -7,8 +7,8 @@ struct PlanWireFormatTests {
     private static let baseURL = URL(string: "http://localhost:8080/api/v1")!
     private static let tokens = AuthTokens(accessToken: "a", refreshToken: "r", accessTokenExpiresAt: .distantFuture)
     private static let user = #"{"id":"u-1","handle":"anna_s","displayName":"Anna","isFormerMember":false}"#
-    private static let summary = #"{"id":"p-1","title":"Lisbon","startDate":"2026-12-12","endDate":"2026-12-14","currency":"EUR","memberAvatars":[\#(user),{"id":"u-2","isFormerMember":false}],"memberCount":5,"unreadCount":3,"myNetBalance":{"amountMinor":-1450,"currency":"EUR"}}"#
-    private static let detail = #"{"id":"p-1","title":"Lisbon","description":"Trams","startDate":"2026-12-12","endDate":"2026-12-13","currency":"EUR","memberAvatars":[],"memberCount":1,"unreadCount":0,"myNetBalance":{"amountMinor":0,"currency":"EUR"},"days":["2026-12-12","2026-12-13"],"myRole":"OWNER","createdBy":\#(user),"version":3}"#
+    private static let summary = #"{"id":"p-1","title":"Lisbon","startDate":"2026-12-12","endDate":"2026-12-14","currency":"EUR","memberAvatars":[\#(user),{"id":"u-2","isFormerMember":false}],"memberCount":5,"unreadCount":3,"unread":{"chat":1,"itinerary":2,"expenses":0},"myNetBalance":{"amountMinor":-1450,"currency":"EUR"}}"#
+    private static let detail = #"{"id":"p-1","title":"Lisbon","description":"Trams","startDate":"2026-12-12","endDate":"2026-12-13","currency":"EUR","memberAvatars":[],"memberCount":1,"unreadCount":0,"unread":{"chat":0,"itinerary":0,"expenses":0},"myNetBalance":{"amountMinor":0,"currency":"EUR"},"days":["2026-12-12","2026-12-13"],"myRole":"OWNER","createdBy":\#(user),"version":3}"#
 
     private func api(_ transport: ScriptedTransport) -> APIClient {
         let session = AuthSession(store: InMemoryTokenStore(Self.tokens), baseURL: Self.baseURL, transport: transport)
@@ -17,6 +17,17 @@ struct PlanWireFormatTests {
 
     private static func json(_ request: URLRequest) -> [String: Any]? {
         request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    @Test func markingASectionSeenIsAnEmptyPut() async throws {
+        let transport = ScriptedTransport { ScriptedTransport.reply(204, "", for: $0) }
+
+        try await LivePlansRepository(api: api(transport)).markSeen(planId: "p-1", section: .itinerary)
+
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.path().hasSuffix("/plans/p-1/seen/itinerary") == true)
+        #expect(request.httpBody == nil || request.httpBody?.isEmpty == true)
     }
 
     @Test func decodesAPageOfSummariesWithOmittedFields() async throws {
@@ -30,6 +41,7 @@ struct PlanWireFormatTests {
         #expect(plan.destination == nil)
         #expect(plan.coverUrl == nil)
         #expect(plan.myNetBalance == Money(amountMinor: -1450, currency: "EUR"))
+        #expect(plan.unread == PlanUnread(chat: 1, itinerary: 2, expenses: 0))
         #expect(plan.memberAvatars[1].name == "New member")
         #expect(page.nextCursor == "c2")
         #expect(transport.requests.first?.url?.query() == "cursor=c1&limit=30")

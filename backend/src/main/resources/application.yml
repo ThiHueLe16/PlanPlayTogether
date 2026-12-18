@@ -4,6 +4,10 @@
 spring:
   application:
     name: planplaytogether
+  task:
+    scheduling:
+      pool:
+        size: 4   # PushDispatchJob runs every 5 s: other jobs (purge, cleanups, STOMP sweep) mustn't wait for it
 
   # Bearer tokens only: no Boot default in-memory user (and no "generated password" log line).
   autoconfigure:
@@ -74,6 +78,9 @@ spring:
 
 server:
   port: ${PORT:8080}
+  # ClientIpResolver is the only reader of X-Forwarded-For (ppt.http.trusted-proxies); without this, Boot turns on
+  # Tomcat's RemoteIpValve on cloud platforms, which trusts every private range.
+  forward-headers-strategy: none
   shutdown: graceful
 
 management:
@@ -95,6 +102,10 @@ springdoc:
 # Application settings (bound to @ConfigurationProperties classes as features are built).
 ppt:
   public-base-url: ${PUBLIC_BASE_URL}
+  http:
+    # Reverse proxies whose X-Forwarded-For is believed, comma-separated addresses or CIDR ranges (e.g. 10.0.0.0/8).
+    # Empty = no proxy in front: the connection's address is the client's and the header is ignored.
+    trusted-proxies: ${TRUSTED_PROXIES:}
   jwt:
     secret: ${JWT_SECRET}
     access-token-ttl: 15m
@@ -106,6 +117,8 @@ ppt:
     send-window: 15m
     max-failed-verifies-per-window: 10   # wrong codes per identifier, across all its challenges
     failed-verify-window: 24h
+    max-requests-per-ip: 30              # code requests per client address (IPv6: per /64) and window, any channel
+    ip-window: 1h
     magic-link-base-url: ${MAGIC_LINK_BASE_URL:https://ppt.app/auth/verify}
     mail-from: ${MAIL_FROM:PlanPlayTogether <no-reply@ppt.app>}
   auth:
@@ -115,6 +128,7 @@ ppt:
   sms:
     # none (SMS sign-in refused, the default) | twilio | mail-capture (dev/test profiles only; elsewhere startup fails)
     provider: ${SMS_PROVIDER:none}
+    max-sends-per-hour: ${SMS_MAX_SENDS_PER_HOUR:100}   # for everybody together; beyond: 503 SMS_UNAVAILABLE, email still works
     twilio:                          # read only with provider=twilio; checked at startup
       base-url: https://api.twilio.com
       account-sid: ${TWILIO_ACCOUNT_SID:}
@@ -150,6 +164,18 @@ ppt:
     messages-per-minute: 60          # per user, REST + STOMP together (429 RATE_LIMITED beyond)
     typing-interval: 3s              # at most one TYPING signal per user and plan in this time
     session-sweep-delay: PT30S       # how often STOMP sessions with an expired token are closed
+    activity-retention: 90d          # plan_activity rows (section badges): older changes no longer show as new
+    activity-cleanup-cron: "0 15 4 * * *"   # PlanActivityCleanupJob, daily 04:15 UTC; "-" disables it
+  push:
+    provider: ${PUSH_PROVIDER:none}  # none | log (dev/test only); apns once there is an Apple Developer account
+    batch-size: 100                  # notifications per dispatch transaction
+    max-attempts: 8                  # then a notification is dropped
+    retry-delay: 30s                 # doubles per attempt …
+    max-retry-delay: 1h              # … up to this
+    max-devices-per-user: 10         # older devices are forgotten
+    dedupe-retention: 7d             # a replayed event within this queues nothing twice
+    dispatch-cron: "*/5 * * * * *"   # PushDispatchJob; "-" disables it
+    dedupe-cleanup-cron: "0 20 4 * * *"   # PushDedupeCleanupJob, daily 04:20 UTC; "-" disables it
   fx:
     provider-base-url: https://api.frankfurter.dev/v1
     provider-timeout: 3s

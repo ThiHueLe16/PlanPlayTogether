@@ -6,12 +6,16 @@ struct PlansHomeView: View {
         case create
         case join(InviteReference?)
         case recentlyDeleted
+        case notificationPrePrompt
+        case notificationSettings
 
         var id: String {
             switch self {
             case .create: "create"
             case .join(let reference): "join-\(reference?.value ?? "")"
             case .recentlyDeleted: "recently-deleted"
+            case .notificationPrePrompt: "notification-pre-prompt"
+            case .notificationSettings: "notification-settings"
             }
         }
     }
@@ -24,8 +28,18 @@ struct PlansHomeView: View {
     @State private var isShowingAlreadyCreated = false
     /// Said after a plan was deleted (also by leaving it last): how to get it back.
     @State private var deletedNotice: String?
+    /// What a tapped notification opens inside its plan, once the plan has loaded (its screens need it).
+    @State private var notificationFollowUp: NotificationTarget?
+    /// A plan was just created or joined: once its sheet is closed, explain notifications (only the first time).
+    @State private var offersNotifications = false
     /// An invite link the app was opened with; taken as soon as it is shown.
     @Binding var pendingInvite: InviteReference?
+    @Environment(NotificationRouter.self) private var router: NotificationRouter?
+    @Environment(PushRegistrar.self) private var registrar: PushRegistrar?
+    @Environment(ChatOnScreen.self) private var chatOnScreen: ChatOnScreen?
+    /// A tapped notification closed the sheet: nothing else opens on the way out (a waiting invite stays waiting).
+    @State private var skipsAfterSheet = false
+    @Environment(\.notificationScreens) private var notificationScreens
 
     private let repositories: PlanScreenRepositories
     private let sections: PlanSections
@@ -63,8 +77,15 @@ struct PlansHomeView: View {
                     PlanDetailView(
                         viewModel: PlanDetailViewModel(
                             planId: id, preloaded: preloaded, repository: repositories.plans,
-                            onUnavailable: { list.remove(planId: $0) },
-                            onLoaded: { list.update($0) }),
+                            realtime: repositories.realtime,
+                            onUnavailable: { planId in
+                                list.remove(planId: planId)
+                                if notificationFollowUp?.planId == planId { notificationFollowUp = nil }
+                            },
+                            onLoaded: { plan in
+                                list.update(plan)
+                                openNotificationFollowUp(in: plan)
+                            }),
                         repositories: repositories,
                         sections: sections,
                         onExit: { exit(planId: id, $0) })
@@ -75,11 +96,12 @@ struct PlansHomeView: View {
         .task {
             if case .idle = list.state { await list.load() }
         }
-        .sheet(item: $sheet, onDismiss: showPendingInvite) { sheet in
+        .sheet(item: $sheet, onDismiss: afterSheet) { sheet in
             switch sheet {
             case .create:
                 CreatePlanSheet(viewModel: CreatePlanViewModel(
-                    repository: repositories.plans, uploader: repositories.uploader, onCreated: { await open($0) },
+                    repository: repositories.plans, uploader: repositories.uploader,
+                    onCreated: { await open($0, offeringNotifications: true) },
                     onAlreadyCreated: {
                         self.sheet = nil
                         isShowingAlreadyCreated = true
@@ -87,11 +109,30 @@ struct PlansHomeView: View {
                     }))
             case .join(let reference):
                 JoinPlanSheet(viewModel: JoinPlanViewModel(
-                    repository: repositories.invites, reference: reference, onJoined: { await open($0) }))
+                    repository: repositories.invites, reference: reference,
+                    onJoined: { await open($0, offeringNotifications: true) }))
             case .recentlyDeleted:
                 DeletedPlansSheet(viewModel: DeletedPlansViewModel(
                     settings: repositories.settings, onRestored: { await open($0) }))
+            case .notificationPrePrompt:
+                notificationScreens.prePrompt? { self.sheet = nil }
+            case .notificationSettings:
+                notificationScreens.settings?()
             }
+        }
+        .onChange(of: router?.pending, initial: true) {
+            openTappedNotification()
+        }
+        .onChange(of: navigation.path.isEmpty) { _, isEmpty in
+            guard isEmpty else { return }
+            // Back on the list before the plan loaded: the tap's screen is no longer wanted.
+            notificationFollowUp = nil
+            // An invite that waited for a tapped notification.
+            if sheet == nil { showPendingInvite() }
+        }
+        .onChange(of: unreadTotal) { _, total in
+            guard let total, let registrar else { return }
+            Task { await registrar.showUnreadTotal(total) }
         }
         .onChange(of: pendingInvite, initial: true) {
             // While another sheet is up (a plan half-created), the invite waits until it is closed.
@@ -147,6 +188,9 @@ struct PlansHomeView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Menu {
+                if notificationScreens.settings != nil {
+                    Button("Notifications", systemImage: "bell") { sheet = .notificationSettings }
+                }
                 Button("Recently deleted", systemImage: "trash") { sheet = .recentlyDeleted }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                     isConfirmingSignOut = true
@@ -162,6 +206,56 @@ struct PlansHomeView: View {
             } label: {
                 Label("Add", systemImage: "plus")
             }
+        }
+    }
+
+    /// The plans' unread items, for the app icon (the loaded pages: the newest plans).
+    private var unreadTotal: Int? {
+        list.state.value?.reduce(0) { $0 + $1.unread.total }
+    }
+
+    private func afterSheet() {
+        if skipsAfterSheet {
+            skipsAfterSheet = false
+            return
+        }
+        if offersNotifications {
+            offersNotifications = false
+            if let registrar, registrar.shouldOfferPrompt, notificationScreens.prePrompt != nil {
+                registrar.markPrePromptShown()
+                sheet = .notificationPrePrompt
+                return
+            }
+        }
+        showPendingInvite()
+    }
+
+    /// A tapped notification: its plan, and in it what it is about. Whatever was open is closed first.
+    private func openTappedNotification() {
+        guard let target = router?.take() else { return }
+        // Already on screen: leave it be (and keep what is being written there).
+        if chatOnScreen?.covers(target) == true { return }
+        if sheet != nil {
+            skipsAfterSheet = true
+            sheet = nil
+        }
+        offersNotifications = false
+        navigation.popToRoot()
+        navigation.push(PlanRoute.plan(id: target.planId, preloaded: nil))
+        notificationFollowUp = target.kind == .plan ? nil : target
+    }
+
+    /// Once: a later load of the plan (coming back to it) opens nothing, nor does one after the user moved on.
+    private func openNotificationFollowUp(in plan: PlanDetail) {
+        guard let target = notificationFollowUp, target.planId == plan.id else { return }
+        notificationFollowUp = nil
+        guard navigation.path.count == 1 else { return }
+        switch target.kind {
+        case .chat: navigation.push(PlanSectionRoute.chat)
+        case .event: if let id = target.id { navigation.open(.event(id: id)) }
+        case .expense: if let id = target.id { navigation.open(.expense(id: id)) }
+        case .settlement: navigation.open(.payments)
+        case .plan: break
         }
     }
 
@@ -184,7 +278,8 @@ struct PlansHomeView: View {
     }
 
     /// A plan just created, joined or restored: into the list and onto the screen.
-    private func open(_ plan: PlanDetail) async {
+    private func open(_ plan: PlanDetail, offeringNotifications: Bool = false) async {
+        offersNotifications = offeringNotifications
         sheet = nil
         navigation.popToRoot()
         navigation.push(PlanRoute.plan(id: plan.id, preloaded: plan))

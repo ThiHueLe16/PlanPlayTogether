@@ -12,6 +12,23 @@ final class PlanNavigationUITests: XCTestCase {
         app.launch()
     }
 
+    // MARK: Badges
+
+    func testEachSectionShowsItsNewsUntilItIsOpened() {
+        launch()
+        openPlan()
+        XCTAssertTrue(app.descendants(matching: .any)["unread-itinerary"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["unread-expenses"].exists)
+
+        tapText("Itinerary")
+        expectScreen("Itinerary")
+        goBack(to: "Lisbon long weekend")
+
+        XCTAssertTrue(app.descendants(matching: .any)["unread-expenses"].waitForExistence(timeout: 5),
+                      "the other section's news stays")
+        XCTAssertFalse(app.descendants(matching: .any)["unread-itinerary"].exists, "seen")
+    }
+
     // MARK: Itinerary
 
     func testEachEventOpensItsOwnScreen() {

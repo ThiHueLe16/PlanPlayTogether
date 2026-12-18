@@ -62,7 +62,77 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - Polish: per-IP rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+  - Polish. Done: OTP limits per address and per IP (`OtpIpRateLimiter`) and a global SMS budget (`SmsBudget`), on
+    `common/ratelimit` and `common/web/ClientIpResolver` (forwarded headers only from `ppt.http.trusted-proxies`).
+    Left: session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+
+## Activity & notifications (branch `phase-4-ios`; steps 1–3 done, step 4 waits for the Apple account)
+Goal: show *where* the news is inside a plan, and push notifications that respect the iOS permission.
+Decisions: chat badge counts people's messages only; itinerary/expense activity gets its own badges; the plan-list
+badge is the sum. Notification text shows the content ("Anna: See you at 8!") — iOS's own "Show Previews" setting
+hides it when the user wants. Never notify a user about their own action; never put OTPs, tokens or proof URLs in a push.
+1. **Per-section unread — done (reviewed).** Backend: chat writes `plan_activity` (V12; every itinerary/expense
+   change incl. edits and photos, from `ChatEventListener` via `PlanActivityRecorder`) and `plan_section_reads` (seen
+   markers); `PlanUnreadRepository` = one SQL for `unread {chat, itinerary, expenses}` (chat: TEXT/IMAGE only;
+   sections: distinct entities changed by others); exported `plan/PlanUnread`; `PUT /plans/{id}/seen/{section}`
+   (`PlanSeenController`); plan detail now gets the join time (its count used to be always 0); activity signals go
+   out after commit; chat also counts others' join/leave lines; `PlanActivityCleanupJob` drops rows after 90 days
+   (`ppt.chat.activity-retention`). Known gaps: an event replayed after a restart can show once more as new; a
+   change committed in the same instant as a seen marker can lose its badge. iOS: `PlanUnread`, `PlanSeenSection`, badges on the plan rows, `SeenTracking` marks a section
+   seen on open and on the way back (open sections stay cleared whatever an older answer says),
+   `PlanDetailViewModel.followActivity` keeps them live with one coalesced reload.
+2. **Push, backend — done (reviewed).** `notification` module (contract §12): `PUT /devices` +
+   `POST /devices/unregister` (token in the body, `push_devices`, V13), `GET/PUT /plans/{id}/notifications` (mute,
+   `plan_push_mutes`), `PushEventListener` on the domain events + new `chat/ChatMessagePostedEvent` → `PushQueue`
+   (active members − actor − muted − without device; settlements only to the other side; `push_dedupe` keys kept 7
+   days) → `push_outbox` (one row per notification **and device**) → `PushDispatchJob`/`PushDispatchService` (every
+   5 s: claim with a 2-min lease, send outside any transaction, settle per row; membership and mute re-checked;
+   backoff) → `PushSender` returning the sealed `PushResult` (Sent / Retry(after) / Unregistered(at) / Rejected /
+   ProviderFailure): `ppt.push.provider` = `none` (default) | `log` (dev/test, `LogPushSender`). New plan export
+   `PlanTitles` (also deleted plans). Scheduler pool 4. Known gaps: sign-out that never reached the server; a plan
+   deleted twice within 7 days notifies once.
+3. **Push, iOS — done (reviewed).**
+   - `Core/Notifications`:
+     - `PushRegistrar` (`@MainActor @Observable`) keeps `PUT /devices` / `POST /devices/unregister` in step with
+       the iOS permission. The token lives in memory only, and only a change is re-sent. It re-checks on every
+       activation.
+     - Sign-out: `AppCoordinator.beforeSignOut` unregisters (≤ 2 s, while the session still works), then
+       `signedOut()` retires the token with iOS and clears delivered notifications and the badge.
+     - `NotificationCenterClient` / `RemoteNotificationRegistration` wrap the system; Preview/No-op versions are
+       used for sample data and previews.
+     - `NotificationTarget` parses the payload. `NotificationRouter` holds a tap until the plans screen takes it.
+       `ChatOnScreen` lets the visible chat suppress its banners.
+     - `NotificationScreens` (environment) plugs the Notifications feature's screens into Plans.
+   - `App/AppDelegate` (`@UIApplicationDelegateAdaptor`) receives the token (buffered until `connect`) and is the
+     `UNUserNotificationCenterDelegate`: no banner while signed out or for the chat on screen.
+   - `Features/Notifications`:
+     - `NotificationPrePromptSheet`: once, after creating or joining a plan, via the sheet's `onDismiss`.
+     - `NotificationSettingsView` (Account menu): status, "Turn on", or "Open Settings".
+     - `PlanNotificationsSection` + `PlanNotificationsViewModel`: mute, in plan settings.
+   - `PlansHomeView` routes a tap: pops to the plan, then pushes chat / event / expense / payments once the plan
+     has loaded. The app-icon badge is the sum of the loaded plans' unread.
+   - DEBUG launch arguments: `-open-notification planId:KIND[:id]` (a tap without a push) and
+     `-notifications-not-determined`.
+   - Simulator test payloads: `ios/PushSamples/*.apns` (`xcrun simctl push booted com.planplaytogether.app …`).
+   - Known gaps:
+     - a tap closes a draft open deeper in a plan (an expense form) without asking;
+     - the badge counts only the plan pages loaded;
+     - the payment notification opens the payments list, not that payment.
+4. **Real APNs — WAITING for the user's paid Apple Developer Program membership; don't start before they say so.**
+   Until then a change made on one simulator shows no banner on another (the backend's `log` provider only logs
+   it); only `xcrun simctl push` with `ios/PushSamples/*.apns` shows banners. The user knows and agreed (2026-12-18).
+   Optional idea, not wanted for now: a dev-only `simctl` provider that delivers via `xcrun simctl push` to the
+   simulator each user's app runs on.
+   Then: create an APNs auth key (.p8, Key ID, Team ID) at developer.apple.com, enable the Push Notifications
+   capability + `aps-environment` entitlement in Xcode, add `APNS` to `PushProvider` and an `ApnsPushSender`
+   (`ppt.push.apns.{key-id, team-id, private-key, topic (bundle id), timeouts}`, checked at startup like Twilio):
+   HTTP/2 + ES256 JWT cached ~50 min (not more often: TooManyProviderTokenUpdates), host by
+   `PushDevice.environment`, headers `apns-push-type: alert`, `apns-priority: 10`, `apns-topic`,
+   `apns-collapse-id` = `PushMessage.collapseId`, optional `apns-expiration`; payload as contract §12. Map answers:
+   200 → Sent; 410 → Unregistered(timestamp); 400 BadDeviceToken/DeviceTokenNotForTopic → Unregistered(now);
+   400 PayloadTooLarge/BadTopic → Rejected; 403 Invalid/ExpiredProviderToken → ProviderFailure; 429/5xx →
+   Retry(Retry-After). Never log the URL (it holds the token). Consider `sendAll` for HTTP/2 multiplexing and an
+   app-icon `badge` (needs a per-user unread total). Test against a stub HTTP/2 server, then a real iPhone.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

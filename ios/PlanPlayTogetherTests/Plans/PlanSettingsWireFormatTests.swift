@@ -7,7 +7,7 @@ struct PlanSettingsWireFormatTests {
     private static let baseURL = URL(string: "http://localhost:8080/api/v1")!
     private static let tokens = AuthTokens(accessToken: "a", refreshToken: "r", accessTokenExpiresAt: .distantFuture)
     private static let user = #"{"id":"u-1","handle":"anna_s","displayName":"Anna","isFormerMember":false}"#
-    private static let detail = #"{"id":"p-1","title":"Lisbon","startDate":"2026-12-12","endDate":"2026-12-13","currency":"EUR","memberAvatars":[],"memberCount":1,"unreadCount":0,"myNetBalance":{"amountMinor":0,"currency":"EUR"},"days":["2026-12-12","2026-12-13"],"myRole":"OWNER","createdBy":\#(user),"version":4}"#
+    private static let detail = #"{"id":"p-1","title":"Lisbon","startDate":"2026-12-12","endDate":"2026-12-13","currency":"EUR","memberAvatars":[],"memberCount":1,"unreadCount":0,"unread":{"chat":0,"itinerary":0,"expenses":0},"myNetBalance":{"amountMinor":0,"currency":"EUR"},"days":["2026-12-12","2026-12-13"],"myRole":"OWNER","createdBy":\#(user),"version":4}"#
 
     private func repository(_ transport: ScriptedTransport) -> LivePlanSettingsRepository {
         let session = AuthSession(store: InMemoryTokenStore(Self.tokens), baseURL: Self.baseURL, transport: transport)

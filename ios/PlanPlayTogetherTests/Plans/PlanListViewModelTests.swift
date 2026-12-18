@@ -9,7 +9,7 @@ struct PlanListViewModelTests {
         PlanSummary(
             id: id, title: id, destination: nil, startDate: CalendarDate("2026-12-12")!,
             endDate: CalendarDate("2026-12-12")!, currency: "EUR", coverUrl: nil, memberAvatars: [], memberCount: 1,
-            unreadCount: 0, myNetBalance: .zero("EUR"))
+            unread: .zero, myNetBalance: .zero("EUR"))
     }
 
     @Test func loadsTheFirstPage() async {
@@ -170,12 +170,12 @@ struct PlanListViewModelTests {
         let fresher = PlanDetail(
             id: PlanFixtures.lisbon.id, title: "Lisbon!", destination: nil, description: nil,
             startDate: PlanFixtures.lisbon.startDate, endDate: PlanFixtures.lisbon.endDate, currency: "EUR",
-            coverUrl: nil, memberAvatars: [], memberCount: 6, unreadCount: 0, myNetBalance: .zero("EUR"),
+            coverUrl: nil, memberAvatars: [], memberCount: 6, unread: .zero, myNetBalance: .zero("EUR"),
             days: [], myRole: .member, createdBy: PlanFixtures.anna, version: 4)
 
         viewModel.update(fresher)
 
         #expect(viewModel.state.value?.first?.title == "Lisbon!")
-        #expect(viewModel.state.value?.first?.unreadCount == 0)
+        #expect(viewModel.state.value?.first?.unread == .zero)
     }
 }

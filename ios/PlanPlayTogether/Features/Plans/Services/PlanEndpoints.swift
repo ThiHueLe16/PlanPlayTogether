@@ -15,6 +15,11 @@ enum PlanEndpoints {
         Endpoint(.get, "/plans/\(planId)")
     }
 
+    /// I opened the section: its `unread` count clears.
+    static func markSeen(planId: String, section: PlanSeenSection) -> Endpoint<EmptyResponse> {
+        Endpoint(.put, "/plans/\(planId)/seen/\(section.rawValue)")
+    }
+
     static func members(planId: String) -> Endpoint<[PlanMember]> {
         PlanScopeEndpoints.members(planId: planId)
     }

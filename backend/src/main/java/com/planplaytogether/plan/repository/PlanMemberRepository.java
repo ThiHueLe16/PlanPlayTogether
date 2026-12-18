@@ -3,6 +3,7 @@ package com.planplaytogether.plan.repository;
 import com.planplaytogether.plan.domain.MemberStatus;
 import com.planplaytogether.plan.domain.PlanMember;
 import com.planplaytogether.plan.domain.PlanMemberKey;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +43,13 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
             where m.key.planId = :planId and m.role = com.planplaytogether.plan.PlanRole.OWNER
               and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
     Optional<PlanMember> findActiveOwner(UUID planId);
+
+    /** The member's (latest) join time while ACTIVE: nothing from before it is unread. */
+    @Query("""
+            select m.joinedAt from PlanMember m
+            where m.key.planId = :planId and m.key.userId = :userId
+              and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
+    Optional<Instant> findActiveJoinedAt(UUID planId, UUID userId);
 
     @Query("select m.key.userId from PlanMember m where m.key.planId = :planId and m.status in :statuses")
     Set<UUID> findUserIds(UUID planId, Collection<MemberStatus> statuses);

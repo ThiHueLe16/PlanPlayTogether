@@ -1,5 +1,6 @@
 package com.planplaytogether.chat.service;
 
+import com.planplaytogether.chat.ChatMessagePostedEvent;
 import com.planplaytogether.chat.domain.ChatMessageType;
 import com.planplaytogether.chat.repository.ChatMessageRepository;
 import com.planplaytogether.chat.repository.ChatMessageRow;
@@ -21,6 +22,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
@@ -47,11 +49,13 @@ public class ChatService {
     private final PlanAccessGuard access;
     private final MediaLibrary media;
     private final UserAccounts users;
+    private final ApplicationEventPublisher publisher;
     private final Clock clock;
 
     public ChatService(ChatMessageRepository messages, ChatReadStateRepository readStates,
             ChatMessageViewAssembler views, ChatBroadcaster broadcaster, ChatRateLimiter limiter,
-            PlanAccessGuard access, MediaLibrary media, UserAccounts users, Clock clock) {
+            PlanAccessGuard access, MediaLibrary media, UserAccounts users, ApplicationEventPublisher publisher,
+            Clock clock) {
         this.messages = messages;
         this.readStates = readStates;
         this.views = views;
@@ -60,6 +64,7 @@ public class ChatService {
         this.access = access;
         this.media = media;
         this.users = users;
+        this.publisher = publisher;
         this.clock = clock;
     }
 
@@ -100,6 +105,7 @@ public class ChatService {
         }
         ChatMessageView view = views.one(id);
         broadcaster.messageAfterCommit(planId, view);
+        publisher.publishEvent(new ChatMessagePostedEvent(planId, id, userId, type.name(), body));   // pushes
         return new ChatPostResult(view, true);
     }
 

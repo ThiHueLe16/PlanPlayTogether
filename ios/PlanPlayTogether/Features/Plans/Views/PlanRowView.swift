@@ -32,7 +32,7 @@ struct PlanRowView: View {
                     MoneyText(plan.myNetBalance, style: .balance)
                         .font(.subheadline.bold())
                 }
-                UnreadBadge(count: plan.unreadCount)
+                UnreadBadge(count: plan.unread.total, kind: .news)
                     .padding(.top, 4)
             }
         }

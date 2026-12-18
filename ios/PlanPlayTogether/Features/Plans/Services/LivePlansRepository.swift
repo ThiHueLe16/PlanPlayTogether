@@ -13,6 +13,10 @@ struct LivePlansRepository: PlansRepository {
         try await api.send(PlanEndpoints.detail(planId: id))
     }
 
+    func markSeen(planId: String, section: PlanSeenSection) async throws(APIError) {
+        _ = try await api.send(PlanEndpoints.markSeen(planId: planId, section: section))
+    }
+
     func members(planId: String) async throws(APIError) -> [PlanMember] {
         try await api.send(PlanEndpoints.members(planId: planId))
     }

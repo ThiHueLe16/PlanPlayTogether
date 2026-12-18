@@ -3,6 +3,7 @@ package com.planplaytogether.auth.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -22,7 +23,9 @@ class SmsSenderSelectionTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Senders.class)
             .withBean(JavaMailSender.class, () -> mock(JavaMailSender.class))
-            .withBean(OtpProperties.class, () -> mock(OtpProperties.class));
+            .withBean(OtpProperties.class, () -> new OtpProperties(Duration.ofMinutes(10), 5, 3, Duration.ofMinutes(15),
+                    20, Duration.ofHours(1), 30, Duration.ofHours(1), "https://ppt.app/auth/verify", "noreply@ppt.app"))
+            .withPropertyValues("ppt.sms.max-sends-per-hour=100");   // the base config's default
 
     @Test
     void none() {   // application.yml's default (SMS_PROVIDER unset)

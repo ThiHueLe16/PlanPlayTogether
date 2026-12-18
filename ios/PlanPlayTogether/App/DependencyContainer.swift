@@ -19,6 +19,9 @@ final class DependencyContainer {
     let chatRepository: any ChatRepository
     let expensesRepository: any ExpensesRepository
     let settlementsRepository: any SettlementsRepository
+    let notificationsRepository: any NotificationsRepository
+    /// This device's push registration, in step with the iOS permission.
+    let pushRegistrar: PushRegistrar
     let currentUser: LiveCurrentUserProvider
     /// Who I am, for the feature screens (the live provider, or a fixed one with sample data).
     let me: any CurrentUserProvider
@@ -30,6 +33,8 @@ final class DependencyContainer {
         tokenStore: any TokenStore = KeychainTokenStore(),
         transport: any HTTPTransport = URLSessionTransport(),
         webSocketConnector: any WebSocketConnector = URLSessionWebSocketConnector(),
+        notificationCenter: any NotificationCenterClient = SystemNotificationCenter(),
+        remoteNotifications: any RemoteNotificationRegistration = SystemRemoteNotificationRegistration(),
         sampleData: Bool = false
     ) {
         #if DEBUG
@@ -52,11 +57,18 @@ final class DependencyContainer {
             ? PreviewProfileSetupRepository(profile: UserProfile(
                 id: "u-anna", handle: "anna_s", displayName: "Anna", profileComplete: true))
             : LiveProfileSetupRepository(api: apiClient)
+        let notificationsRepository: any NotificationsRepository = useSampleData
+            ? PreviewNotificationsRepository()
+            : LiveNotificationsRepository(api: apiClient)
+        let pushRegistrar = PushRegistrar(
+            repository: notificationsRepository, center: notificationCenter, remote: remoteNotifications)
         let coordinator = AppCoordinator(
             session: session,
+            beforeSignOut: { await pushRegistrar.unregisterBeforeSignOut() },
             onSignedOut: {
                 await webSocket.stop()
                 await currentUser.reset()
+                await pushRegistrar.signedOut()
             },
             revokeSession: { refreshToken in await authRepository.logout(refreshToken: refreshToken) },
             profileComplete: { try? await profileSetupRepository.loadProfile().profileComplete })
@@ -65,6 +77,8 @@ final class DependencyContainer {
         self.session = session
         self.coordinator = coordinator
         self.webSocket = webSocket
+        self.notificationsRepository = notificationsRepository
+        self.pushRegistrar = pushRegistrar
         self.apiClient = apiClient
         self.authRepository = authRepository
         self.profileSetupRepository = profileSetupRepository
@@ -96,7 +110,7 @@ final class DependencyContainer {
     var planScreenRepositories: PlanScreenRepositories {
         PlanScreenRepositories(
             plans: plansRepository, invites: invitesRepository, settings: planSettingsRepository,
-            uploader: mediaUploader)
+            uploader: mediaUploader, realtime: webSocket)
     }
 
     /// What the itinerary screens need.
@@ -130,7 +144,9 @@ final class DependencyContainer {
                 webSocketURL: URL(string: "ws://localhost:8080/ws")!),
             tokenStore: InMemoryTokenStore(tokens),
             transport: OfflineTransport(),
-            webSocketConnector: OfflineWebSocketConnector())
+            webSocketConnector: OfflineWebSocketConnector(),
+            notificationCenter: PreviewNotificationCenter(),
+            remoteNotifications: NoRemoteNotificationRegistration())
     }
 
     #if DEBUG
@@ -144,6 +160,9 @@ final class DependencyContainer {
                 accessToken: "sample", refreshToken: "sample", accessTokenExpiresAt: .distantFuture)),
             transport: OfflineTransport(),
             webSocketConnector: OfflineWebSocketConnector(),
+            notificationCenter: PreviewNotificationCenter(
+                ProcessInfo.processInfo.arguments.contains("-notifications-not-determined") ? .notDetermined : .allowed),
+            remoteNotifications: NoRemoteNotificationRegistration(),
             sampleData: true)
     }
     #endif

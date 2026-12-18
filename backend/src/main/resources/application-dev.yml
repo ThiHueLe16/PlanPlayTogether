@@ -26,6 +26,8 @@ ppt:
     magic-link-base-url: ${MAGIC_LINK_BASE_URL:ppt://auth/verify}   # Debug iOS builds register ppt://
   sms:
     provider: ${SMS_PROVIDER:mail-capture}   # SMS shows up in mailpit; SMS_PROVIDER=twilio (+ TWILIO_*) sends for real
+  push:
+    provider: ${PUSH_PROVIDER:log}   # notifications are logged (no token, no text); APNs later
   s3:
     endpoint: ${S3_ENDPOINT:http://localhost:3900}     # Garage (docker-compose.yml)
     region: ${S3_REGION:garage}                        # must match s3_region in infra/garage/garage.toml

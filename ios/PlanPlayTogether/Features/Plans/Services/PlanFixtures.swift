@@ -10,24 +10,24 @@ enum PlanFixtures {
     static let lisbon = PlanSummary(
         id: "p-lisbon", title: "Lisbon long weekend", destination: "Lisbon, Portugal",
         startDate: CalendarDate("2026-12-12")!, endDate: CalendarDate("2026-12-14")!, currency: "EUR", coverUrl: nil,
-        memberAvatars: [anna, ben, maya, newcomer], memberCount: 5, unreadCount: 3,
-        myNetBalance: Money(amountMinor: 2_250, currency: "EUR"))
+        memberAvatars: [anna, ben, maya, newcomer], memberCount: 5,
+        unread: PlanUnread(chat: 3, itinerary: 2, expenses: 1), myNetBalance: Money(amountMinor: 2_250, currency: "EUR"))
 
     static let tokyo = PlanSummary(
         id: "p-tokyo", title: "Tokyo", destination: nil,
         startDate: CalendarDate("2027-04-01")!, endDate: CalendarDate("2027-04-10")!, currency: "JPY", coverUrl: nil,
-        memberAvatars: [anna, ben], memberCount: 2, unreadCount: 120,
+        memberAvatars: [anna, ben], memberCount: 2, unread: PlanUnread(chat: 100, itinerary: 20, expenses: 0),
         myNetBalance: Money(amountMinor: -4_800, currency: "JPY"))
 
     static let hike = PlanSummary(
         id: "p-hike", title: "Sunday hike", destination: "Tegernsee",
         startDate: CalendarDate("2026-12-20")!, endDate: CalendarDate("2026-12-20")!, currency: "EUR", coverUrl: nil,
-        memberAvatars: [anna], memberCount: 1, unreadCount: 0, myNetBalance: .zero("EUR"))
+        memberAvatars: [anna], memberCount: 1, unread: .zero, myNetBalance: .zero("EUR"))
 
     static let lisbonDetail = PlanDetail(
         id: lisbon.id, title: lisbon.title, destination: lisbon.destination,
         description: "Pastéis, trams and a day in Sintra.", startDate: lisbon.startDate, endDate: lisbon.endDate,
-        currency: "EUR", coverUrl: nil, memberAvatars: lisbon.memberAvatars, memberCount: 5, unreadCount: 3,
+        currency: "EUR", coverUrl: nil, memberAvatars: lisbon.memberAvatars, memberCount: 5, unread: lisbon.unread,
         myNetBalance: lisbon.myNetBalance,
         days: [CalendarDate("2026-12-12")!, CalendarDate("2026-12-13")!, CalendarDate("2026-12-14")!],
         myRole: .owner, createdBy: anna, version: 3)
