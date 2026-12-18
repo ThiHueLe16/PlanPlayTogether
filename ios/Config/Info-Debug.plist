@@ -29,6 +29,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to the PlanPlayTogether test server on your Mac.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos of events, receipts and payment proofs.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

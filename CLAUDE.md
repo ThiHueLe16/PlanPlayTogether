@@ -12,10 +12,43 @@ proof-of-payment settlements.
 
 ## Commands
 - Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, Garage S3 API: http://localhost:3900, Garage admin UI: http://localhost:3903)
+- Real iPhone (free Apple ID, same Wi-Fi as the Mac): the Debug app and the dev backend's S3 endpoint use the Mac's
+  Bonjour name `this-macbook-pro.local` — **lower case**, since iOS lower-cases hosts and the presigned URL's
+  signature covers the host (mixed case → 403, no photos). Garage's S3 port is published on the LAN for this. Renamed
+  Mac → update `ios/Config/Debug.xcconfig` and `S3_ENDPOINT` in `application-dev.yml`.
 - Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*`; SMS sign-in needs `SMS_PROVIDER=twilio` + `TWILIO_*` (Swagger: http://localhost:8080/swagger-ui)
 - Backend unit tests: `./gradlew test` · integration (Docker needed): `./gradlew integrationTest` · all: `./gradlew check`
 - Single test: `./gradlew test --tests "*SplitCalculatorTest"`
 - iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -quiet` (includes the UI tests in `PlanPlayTogetherUITests`, which run the app on sample data via the DEBUG-only `-sample-data` launch argument; add `-skip-testing:PlanPlayTogetherUITests` for unit tests only)
+
+## Running the app (the user's guide — they are new to iOS/servers; explain plainly)
+- The Mac is the server for now (no hosting yet, on purpose: free). Data lives in Docker on the Mac; the phone only
+  shows it. The app works only while the Mac is awake, OrbStack + backend run, and the phone is on the same Wi-Fi.
+- Every time: open **OrbStack**, then in Terminal
+  `cd ~/SideProjectLearning/PlanPlayTogether && docker compose up -d && cd backend && ./gradlew bootRun`; wait for
+  `Started PlanPlayTogetherApplication`, keep that window open (Ctrl+C stops it). Sign-in codes: Mailpit
+  http://localhost:8025. Xcode is needed only to install.
+- Only one backend on port 8080: if Claude started one in its session (`bootRun` in the background), stop it before the
+  user starts theirs.
+- **Simulator:** Xcode → pick a simulator → ▶. Several simulators share the name "iPhone 18 Pro": use ids with
+  `simctl` (`xcrun simctl list devices booted`), names break.
+- **iPhone** (huệ's iPhone, iPhone 14 Pro Max, iOS 26): free Apple ID, Personal Team `V49WAW59VF` set in the app
+  target with **Automatic** signing (Manual hides the team). Developer Mode is on; the device was trusted. Wi-Fi
+  installs after "Connect via network" (Xcode → device menu → Manage Run Destinations…). A free-account install
+  **expires after 7 days** → ▶ again. No push on the real phone until the paid account (step 4 below).
+- **Push test without Apple:** `xcrun simctl push <simulator-id> com.planplaytogether.app ios/PushSamples/chat.apns`
+  (also `expense`, `settlement`, `plan`; sample ids → "Plan not available" on a real account unless `planId` is edited).
+  A change on one simulator does NOT show a banner on another until APNs (step 4).
+- **Going live later** needs both: a server (hosting, §8 of the implementation plan; Release points at the
+  placeholder `https://api.ppt.app`) and the $99/year Apple Developer account (TestFlight/App Store, APNs).
+
+## What's left (pick up here)
+1. Polish (backend): session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+2. iOS follow-ups: chat image cache, unsent messages kept when the chat closes, link detection; the push gaps listed
+   under step 3 below; Universal Links (`https://ppt.app/auth/verify`, needs a domain + Apple account).
+3. **Waiting for the user:** APNs (step 4 below) — only when they say they have the Apple Developer account; hosting —
+   only when they want to go live (compare providers and prices with them first).
+4. Phase 5 (implementation plan): offline cache, accessibility, localization (EN/DE/VI), CI.
 
 ## Non-negotiable rules
 1. **One responsibility per file.** One public class/record/enum/interface (Java) or one primary type/View (Swift) per file. No controllers with business logic, no entities as DTOs, no `Utils`/`Helpers`/`Manager` dumping grounds, no multi-screen SwiftUI files.
