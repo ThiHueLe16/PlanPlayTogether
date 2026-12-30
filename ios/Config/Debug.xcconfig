@@ -1,10 +1,15 @@
 #include "Shared.xcconfig"
 
-// Local backend (docker compose + ./gradlew bootRun), reached by the Mac's Bonjour name so that both the simulator
-// and an iPhone on the same Wi-Fi find it. Renamed the Mac (System Settings → General → Sharing)? Update it here and
-// S3_ENDPOINT in backend/src/main/resources/application-dev.yml, both in lower case.
-API_BASE_URL = http:/$()/this-macbook-pro.local:8080/api/v1
-WEBSOCKET_URL = ws:/$()/this-macbook-pro.local:8080/ws
+// The hosted backend on Render (free plan; see CLAUDE.md "Hosting"): works anywhere, with the Mac switched off.
+API_BASE_URL = https:/$()/planplaytogether-api.onrender.com/api/v1
+WEBSOCKET_URL = wss:/$()/planplaytogether-api.onrender.com/ws
+
+// Local backend instead (docker compose + ./gradlew bootRun): swap these two lines in for the two above. It is reached
+// by the Mac's Bonjour name so that both the simulator and an iPhone on the same Wi-Fi find it. Renamed the Mac
+// (System Settings → General → Sharing)? Update it here and S3_ENDPOINT in
+// backend/src/main/resources/application-dev.yml, both in lower case.
+// API_BASE_URL = http:/$()/this-macbook-pro.local:8080/api/v1
+// WEBSOCKET_URL = ws:/$()/this-macbook-pro.local:8080/ws
 
 // Debug-only Info.plist: registers the ppt:// custom URL scheme for local deep-link testing.
 APP_INFOPLIST_FILE = Config/Info-Debug.plist   // used only by the app target (INFOPLIST_FILE = $(APP_INFOPLIST_FILE))

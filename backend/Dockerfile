@@ -26,8 +26,14 @@ USER app
 # server.port = ${PORT:8080} (application.yml): Render sets PORT itself; elsewhere 8080.
 ENV PORT=8080
 EXPOSE 8080
-# Small instances (Render free: 512 MB, 0.1 CPU): heap at 55 % of the container's memory (the rest is metaspace, code
-# cache, threads and buffers), a GC with little overhead, quick JIT only. Override with JAVA_TOOL_OPTIONS on a
-# bigger instance.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=55 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m"
+# Small instances (Render free: 512 MB, 0.1 CPU). Measured with native memory tracking under load: ~135 MB of live
+# heap, ~170 MB metaspace + symbols, ~25 MB code. A fixed heap cap (a percentage let the heap claim memory it didn't
+# need, and the instance was killed at 512 MB), small thread stacks, a GC with little overhead, quick JIT only, capped
+# direct buffers and two malloc arenas. Override JAVA_TOOL_OPTIONS on a bigger instance.
+ENV JAVA_TOOL_OPTIONS="-Xmx192m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m"
+ENV MALLOC_ARENA_MAX=2
+# Spring Modulith's runtime module model (ArchUnit scans every class at startup; ~100 MB) only serves the dev-only
+# /actuator/modulith endpoint: off in this image. Domain events don't use it. The first entry repeats
+# spring.autoconfigure.exclude from application.yml (this variable replaces that list): keep the two in step.
+ENV SPRING_AUTOCONFIGURE_EXCLUDE="org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration,org.springframework.modulith.runtime.autoconfigure.SpringModulithRuntimeAutoConfiguration,org.springframework.modulith.actuator.autoconfigure.ApplicationModulesEndpointConfiguration"
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
