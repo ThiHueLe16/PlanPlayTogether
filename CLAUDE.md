@@ -22,14 +22,16 @@ proof-of-payment settlements.
 - iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -quiet` (includes the UI tests in `PlanPlayTogetherUITests`, which run the app on sample data via the DEBUG-only `-sample-data` launch argument; add `-skip-testing:PlanPlayTogetherUITests` for unit tests only)
 
 ## Running the app (the user's guide — they are new to iOS/servers; explain plainly)
-- The Mac is the server for now (no hosting yet, on purpose: free). Data lives in Docker on the Mac; the phone only
-  shows it. The app works only while the Mac is awake, OrbStack + backend run, and the phone is on the same Wi-Fi.
-- Every time: open **OrbStack**, then in Terminal
+- **Since 2026-12-31 the server is on Render** (see "Hosting" below): the Debug app (simulator and iPhone) talks to
+  `https://planplaytogether-api.onrender.com` and works anywhere, with the Mac switched off. Sign-in codes come by
+  email from Brevo (may land in spam). The Render data (Neon) started empty; the old local data stays in Docker on the
+  Mac and was not moved (the user chose to start fresh).
+- **Local backend instead** (development): swap the two address lines in `ios/Config/Debug.xcconfig` (the Mac's lines
+  are kept there as a comment), open **OrbStack**, then in Terminal
   `cd ~/SideProjectLearning/PlanPlayTogether && docker compose up -d && cd backend && ./gradlew bootRun`; wait for
   `Started PlanPlayTogetherApplication`, keep that window open (Ctrl+C stops it). Sign-in codes: Mailpit
-  http://localhost:8025. Xcode is needed only to install.
-- Only one backend on port 8080: if Claude started one in its session (`bootRun` in the background), stop it before the
-  user starts theirs.
+  http://localhost:8025. Only one backend on port 8080: if Claude started one in its session (`bootRun` in the
+  background), stop it before the user starts theirs.
 - **Simulator:** Xcode → pick a simulator → ▶. Several simulators share the name "iPhone 18 Pro": use ids with
   `simctl` (`xcrun simctl list devices booted`), names break.
 - **iPhone** (huệ's iPhone, iPhone 14 Pro Max, iOS 26): free Apple ID, Personal Team `V49WAW59VF` set in the app
@@ -39,10 +41,47 @@ proof-of-payment settlements.
 - **Push test without Apple:** `xcrun simctl push <simulator-id> com.planplaytogether.app ios/PushSamples/chat.apns`
   (also `expense`, `settlement`, `plan`; sample ids → "Plan not available" on a real account unless `planId` is edited).
   A change on one simulator does NOT show a banner on another until APNs (step 4).
-- **Going live later** needs both: a server (hosting, §8 of the implementation plan; Release points at the
-  placeholder `https://api.ppt.app`) and the $99/year Apple Developer account (TestFlight/App Store, APNs).
+- **App Store / TestFlight later** needs the $99/year Apple Developer account (also for APNs), and `Release.xcconfig`
+  must then point at the Render URL too (it still has the placeholder `https://api.ppt.app`).
 
-## Where things are (as of 2026-12-30)
+## Hosting (Render free + Neon + Backblaze B2 + Brevo, since 2026-12-31)
+- **Where:** Render Web Service `planplaytogether-api` (Docker, Root Directory `backend`, branch **`main`** —
+  merging into `main` deploys; feature branches don't touch the live server, region Frankfurt, Free: 512 MB / 0.1 CPU, auto-deploy on push) →
+  `https://planplaytogether-api.onrender.com`. Health Check Path **`/actuator/health/liveness`** (Render's default
+  `/healthz` answers 401 → the deploy "Timed Out"; plain `/actuator/health` also checks the mail server). Database:
+  Neon (AWS Frankfurt), **direct** connection (no `-pooler`: the app sets a session `statement_timeout` and Flyway
+  locks). Redis: Render Key Value (free, internal host `red-…`, may lose data on restart — only rate limits and the FX
+  cache). Photos: Backblaze B2, private bucket, SSE-B2 encryption, lifecycle "keep only the last version". Email:
+  Brevo SMTP **port 2525** (Render free blocks 465/587), sender = the user's Gmail (spam risk; an own domain fixes it).
+  Keep-awake ping: cron-job.org → `/actuator/health/liveness` every 10 min (Render free sleeps after 15 min idle).
+- **Settings live only in Render → Environment** (never in the repo; it is public): `SPRING_DATASOURCE_URL`
+  (`jdbc:postgresql://<neon-host>/neondb?sslmode=require`), `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`,
+  `DB_POOL_MAX=5`, `REDIS_HOST`, `REDIS_PORT`, `MAIL_HOST`, `MAIL_PORT=2525`, `MAIL_USERNAME`, `MAIL_PASSWORD`,
+  `MAIL_FROM`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `MAGIC_LINK_BASE_URL=ppt://auth/verify`, `INVITE_BASE_URL=ppt://i`
+  (**never** the `https://ppt.app` defaults: that domain belongs to someone else and would receive sign-in links),
+  `TRUSTED_PROXIES=10.0.0.0/8` (a guess — Render doesn't document its proxy range), `S3_ENDPOINT`, `S3_REGION`,
+  `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PATH_STYLE=true`. `PORT` is set by Render.
+- **Memory tuning for the 512 MB instance — all in `backend/Dockerfile`, no code:** the first version
+  (`-XX:MaxRAMPercentage=55`) was killed by Render at 512 MB. Measured with native memory tracking under load: ~135 MB
+  live heap, ~170 MB metaspace + symbols, ~25 MB code. Now: `JAVA_TOOL_OPTIONS="-Xmx192m -Xss512k -XX:+UseSerialGC
+  -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=32m"`, `MALLOC_ARENA_MAX=2`, and
+  `SPRING_AUTOCONFIGURE_EXCLUDE` switching off Spring Modulith's runtime module model + `/actuator/modulith` (ArchUnit
+  scans every class at startup, ~100 MB; domain events don't need it; `ApplicationModulesTest` still runs in the
+  tests). That variable **replaces** `spring.autoconfigure.exclude` from `application.yml`, so its first entry repeats
+  `UserDetailsServiceAutoConfiguration` — change both together. Result: ~366 MB peak under load (was 512 → killed).
+- **When there is a bigger server, start here:** raise or remove the limits — either set `JAVA_TOOL_OPTIONS` in Render
+  → Environment (it overrides the Dockerfile; no push needed), e.g. `-XX:MaxRAMPercentage=70 -XX:+UseG1GC` (≥ 1 GB)
+  or `-Xmx512m`, or edit the `ENV` lines in `backend/Dockerfile`. With ≥ 1 GB: drop `-XX:TieredStopAtLevel=1` (full
+  JIT = faster requests), use G1GC, `DB_POOL_MAX` 10–20, and the module model can come back (delete the
+  `SPRING_AUTOCONFIGURE_EXCLUDE` line). A paid Render instance also stops the 15-min sleep (drop the ping) and allows
+  SMTP 587. Measure before guessing: run the jar on `eclipse-temurin:21-jdk` with `-XX:NativeMemoryTracking=summary`,
+  then `jcmd 1 VM.native_memory summary` and `jcmd 1 GC.heap_info` after `jcmd 1 GC.run`.
+- Checked live by the user (2026-12-31): sign-in email via Brevo, plans, photo upload and delete via B2. After the
+  memory fix the start takes ~90 s on Render.
+- Known gaps: cold start ~1.5–2 min after a sleep or deploy (the app shows "Can't reach the server" → Try again);
+  scheduled jobs only run while it is awake.
+
+## Where things are (as of 2026-12-31)
 - **GitHub:** public repo https://github.com/ThiHueLe16/PlanPlayTogether (remote `origin`, HTTPS, logged in with
   `gh` as ThiHueLe16). **`main` is current**: Phases 1–4 and every approved feature are merged into it; the older
   branches (`phase-*`, `feature/plan-expense-total`, `feature/plans-sort-filter`) are fully contained in `main`.
@@ -51,8 +90,8 @@ proof-of-payment settlements.
   (`docs/screenshots/`).
 - GitHub push protection once flagged the **fake** Twilio SID in `TwilioSmsSenderTest` (the user allowed it as
   "used in tests"). Never put a real secret in the repo — it is public.
-- Hosting: the user looked at Oracle Cloud Always Free (they live in Munich → Zurich region, billing country
-  Germany); nothing is set up yet.
+- Hosting: Render free + Neon + Backblaze B2 + Brevo (see "Hosting"). Considered before: Oracle Cloud Always Free
+  (more power, more setup) — the fallback if the free Render instance is too small or too slow.
 
 ## What's left (pick up here)
 0. **New small features from the user, one at a time**, with the feature workflow under "Workflow" below. Ask the
@@ -60,8 +99,8 @@ proof-of-payment settlements.
 1. Polish (backend): session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 2. iOS follow-ups: chat image cache, unsent messages kept when the chat closes, link detection; the push gaps listed
    under step 3 below; Universal Links (`https://ppt.app/auth/verify`, needs a domain + Apple account).
-3. **Waiting for the user:** APNs (step 4 below) — only when they say they have the Apple Developer account; hosting —
-   only when they want to go live (compare providers and prices with them first).
+3. **Waiting for the user:** APNs (step 4 below) — only when they say they have the Apple Developer account; a bigger
+   server — only when they ask (start at "Hosting" → "When there is a bigger server").
 4. Phase 5 (implementation plan): offline cache, accessibility, localization (EN/DE/VI), CI.
 
 ## Non-negotiable rules
