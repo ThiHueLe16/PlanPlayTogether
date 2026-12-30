@@ -5,15 +5,20 @@ import com.planplaytogether.common.pagination.CursorPage;
 import com.planplaytogether.common.security.CurrentUser;
 import com.planplaytogether.plan.api.dto.CreatePlanRequest;
 import com.planplaytogether.plan.api.dto.UpdatePlanRequest;
+import com.planplaytogether.plan.domain.PlanListSort;
+import com.planplaytogether.plan.domain.PlanStatusFilter;
 import com.planplaytogether.plan.service.NewPlan;
 import com.planplaytogether.plan.service.PlanChanges;
 import com.planplaytogether.plan.service.PlanDetailView;
+import com.planplaytogether.plan.service.PlanListService;
 import com.planplaytogether.plan.service.PlanService;
 import com.planplaytogether.plan.service.PlanSummaryView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.time.LocalDate;
 import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,16 +37,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlanController {
 
     private final PlanService plans;
+    private final PlanListService planList;
 
-    public PlanController(PlanService plans) {
+    public PlanController(PlanService plans, PlanListService planList) {
         this.plans = plans;
+        this.planList = planList;
     }
 
+    /** Without {@code sort} and {@code status}: most recently joined first, as before. */
     @GetMapping
     public CursorPage<PlanSummaryView> myPlans(@AuthenticationPrincipal CurrentUser currentUser,
             @RequestParam(required = false) String cursor,
-            @RequestParam(defaultValue = "30") @Min(1) @Max(100) int limit) {
-        return plans.myPlans(currentUser.id(), cursor, limit);
+            @RequestParam(defaultValue = "30") @Min(1) @Max(100) int limit,
+            @RequestParam(required = false) PlanListSort sort,
+            @RequestParam(required = false) PlanStatusFilter status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate today) {
+        return planList.myPlans(currentUser.id(), sort, status, today, cursor, limit);
     }
 
     @PostMapping

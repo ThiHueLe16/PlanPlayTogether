@@ -128,10 +128,10 @@ struct PlanListViewModelTests {
         #expect(repository.calls.pages.map(\.cursor) == [nil, nil])
     }
 
-    @Test func aNewPlanGoesToTheTopAndAKnownOneStaysInPlace() async {
+    @Test func aRejoinedPlanGoesWhereTheOrderPutsItAndAKnownOneStaysInPlace() async {
         let viewModel = PlanListViewModel(repository: MockPlansRepository(onPage: { _ throws(APIError) in
             CursorPage(items: [Self.plan("a"), PlanFixtures.lisbon], nextCursor: nil)
-        }))
+        }), today: { CalendarDate("2026-12-30")! })
         await viewModel.load()
 
         await viewModel.show(PlanFixtures.lisbonDetail) // "Open plan" on an invite for a plan I'm in

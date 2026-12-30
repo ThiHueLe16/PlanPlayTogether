@@ -65,6 +65,8 @@ struct PlansHomeView: View {
                 empty: EmptyStateContent(
                     "No plans yet", systemImage: "map",
                     message: String(localized: "Create a plan, or join one with an invite code.")),
+                // A filter that keeps nothing still shows its controls (and says so in the list).
+                isEmpty: { [status = list.status] plans in plans.isEmpty && status == .all },
                 retry: { await list.load() }
             ) { plans in
                 planList(plans)
@@ -161,6 +163,16 @@ struct PlansHomeView: View {
 
     private func planList(_ plans: [PlanSummary]) -> some View {
         List {
+            Section {
+                PlanListControls(
+                    sort: list.sort, status: list.status, isUpdating: list.isReordering,
+                    onSort: { sort in Task { await list.choose(sort: sort) } },
+                    onStatus: { status in Task { await list.choose(status: status) } })
+            }
+            if plans.isEmpty {
+                ContentUnavailableView(list.status.emptyMessage, systemImage: "calendar")
+                    .accessibilityIdentifier("plans-filter-empty")
+            }
             ForEach(plans) { plan in
                 NavigationLink(value: PlanRoute.plan(id: plan.id, preloaded: nil)) {
                     PlanRowView(plan: plan)
@@ -209,9 +221,11 @@ struct PlansHomeView: View {
         }
     }
 
-    /// The plans' unread items, for the app icon (the loaded pages: the newest plans).
+    /// The plans' unread items, for the app icon (the loaded pages). Only from the unfiltered list: a status filter
+    /// leaves the badge as it was.
     private var unreadTotal: Int? {
-        list.state.value?.reduce(0) { $0 + $1.unread.total }
+        guard list.status == .all, !list.isReordering else { return nil }
+        return list.state.value?.reduce(0) { $0 + $1.unread.total }
     }
 
     private func afterSheet() {

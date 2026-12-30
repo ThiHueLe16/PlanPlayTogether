@@ -206,6 +206,31 @@ final class PlanNavigationUITests: XCTestCase {
 
     // MARK: Settings
 
+    func testThePlanListFiltersAndSortsByDate() {
+        launch()
+        let lisbon = app.staticTexts["Lisbon long weekend"]
+        let tokyo = app.staticTexts["Tokyo"]
+        XCTAssertTrue(lisbon.waitForExistence(timeout: 5))
+
+        // The sample plans' dates are fixed: Lisbon (Dec 2026) is past for good, Tokyo (Apr 2027) starts later.
+        app.buttons["plan-filter-PAST"].tap()
+        XCTAssertTrue(lisbon.waitForExistence(timeout: 5), "a past plan is under Past")
+        app.buttons["plan-filter-UPCOMING"].tap()
+        XCTAssertTrue(waitUntilGone(lisbon), "a past plan is not upcoming")
+        app.buttons["plan-filter-ALL"].tap()
+        XCTAssertTrue(lisbon.waitForExistence(timeout: 5))
+
+        app.buttons["plan-sort"].tap()
+        app.buttons["Newest to oldest"].tap()
+        XCTAssertTrue(tokyo.waitForExistence(timeout: 5))
+        XCTAssertLessThan(tokyo.frame.minY, lisbon.frame.minY, "newest start date first")
+    }
+
+    private func waitUntilGone(_ element: XCUIElement) -> Bool {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter().wait(for: [gone], timeout: 5) == .completed
+    }
+
     func testTheTotalOpensWhoPaidWhat() {
         launch()
         openPlan()

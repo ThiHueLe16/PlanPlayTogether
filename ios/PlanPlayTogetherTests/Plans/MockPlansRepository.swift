@@ -11,6 +11,8 @@ final class MockPlansRepository: PlansRepository {
 
     struct Log: Sendable {
         var pages: [PageRequest] = []
+        /// The order of each date-ordered request (`nil` for the plain one), in the same sequence as `pages`.
+        var orders: [PlanListOrder?] = []
         var created: [CreatePlanBody] = []
         var createKeys: [IdempotencyKey] = []
         var planLoads = 0
@@ -42,7 +44,18 @@ final class MockPlansRepository: PlansRepository {
     var calls: Log { log.withLock { $0 } }
 
     func plans(_ page: PageRequest) async throws(APIError) -> CursorPage<PlanSummary> {
-        log.withLock { $0.pages.append(page) }
+        log.withLock {
+            $0.pages.append(page)
+            $0.orders.append(nil)
+        }
+        return try await onPage(page)
+    }
+
+    func plans(_ page: PageRequest, order: PlanListOrder) async throws(APIError) -> CursorPage<PlanSummary> {
+        log.withLock {
+            $0.pages.append(page)
+            $0.orders.append(order)
+        }
         return try await onPage(page)
     }
 

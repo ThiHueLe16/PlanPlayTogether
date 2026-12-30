@@ -14,6 +14,11 @@ final class PreviewPlansRepository: PlansRepository {
         CursorPage(items: plans, nextCursor: nil)
     }
 
+    /// Sample data has one page: ordered and filtered here with the server's rules.
+    func plans(_ page: PageRequest, order: PlanListOrder) async throws(APIError) -> CursorPage<PlanSummary> {
+        CursorPage(items: plans.filter(order.includes).sorted(by: order.isOrdered), nextCursor: nil)
+    }
+
     func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail {
         PlanFixtures.lisbonDetail
     }

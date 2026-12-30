@@ -5,6 +5,10 @@ struct LivePlansRepository: PlansRepository {
         try await api.send(PlanEndpoints.plans(page))
     }
 
+    func plans(_ page: PageRequest, order: PlanListOrder) async throws(APIError) -> CursorPage<PlanSummary> {
+        try await api.send(PlanEndpoints.plans(page, order: order))
+    }
+
     func createPlan(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) async throws(APIError) -> PlanDetail {
         try await api.send(PlanEndpoints.create(body, idempotencyKey: idempotencyKey))
     }

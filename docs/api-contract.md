@@ -174,7 +174,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 
 | Method & path | Who | Request | Response |
 |---|---|---|---|
-| `GET /plans?cursor=` | me | – | page of `PlanSummary` (my ACTIVE plans, newest joined first) |
+| `GET /plans?cursor=&limit=&sort=&status=&today=` | me | – | page of `PlanSummary` (my ACTIVE plans). Without `sort` and `status`: newest joined first (unchanged). With either, ordered and filtered by the plans' dates, see "Plan list order" below |
 | `POST /plans` **(idem)** | any user | `{"title", "description"?, "destination"?, "startDate", "endDate", "currency", "coverMediaId"?}` | `201 PlanDetail` (creator = OWNER) |
 | `GET /plans/{planId}` | member | – | `PlanDetail` |
 | `PUT /plans/{planId}/seen/{section}` | member | – (`section` = `itinerary` \| `expenses`) | `204`; clears that section's `unread` count (the chat uses its read marker, §9). Another section → `400 VALIDATION_FAILED` on field `section` |
@@ -198,6 +198,20 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
   `description` sent as `null` or blank are cleared; `title`, `startDate`, `endDate`, `currency` cannot be cleared.
   `endDate` ≥ `startDate` and a plan spans at most 366 days (both errors on field `endDate`). `currency` must be on the
   allowlist (§1). Every violation → `400 VALIDATION_FAILED` with the field name.
+- **Plan list order** (`GET /plans`). All three parameters are optional; without `sort` and `status` the list is
+  newest joined first, exactly as before. With either (the other defaults to `SMART` / `ALL`):
+  - `today` = the caller's **local** calendar day (`YYYY-MM-DD`; default: today in UTC). Plans are compared by
+    calendar day only, so the answer never depends on time zones.
+  - `sort`: `SMART` — ongoing and upcoming plans first (`endDate >= today`), soonest `startDate` first, then past
+    plans, most recently ended first; `OLDEST_FIRST` — by `startDate`, earliest first; `NEWEST_FIRST` — by
+    `startDate`, latest first. Ties: `SMART` ongoing/upcoming by `endDate` earliest first, `SMART` past by
+    `startDate` latest first, `OLDEST_FIRST` / `NEWEST_FIRST` by `endDate` in the same direction; then plan id
+    ascending. A caller that leaves out `today` and pages past UTC midnight gets `400` on `cursor`: send `today`.
+  - `status`: `ALL` · `ONGOING` (`startDate <= today <= endDate`) · `UPCOMING` (`startDate > today`) · `PAST`
+    (`endDate < today`). Every plan has both dates, so there is no "undated" status.
+  - `nextCursor` belongs to that `sort`, `status` and `today`: send all three again with it. A cursor from another
+    order (or from the default list) → `400 VALIDATION_FAILED` on field `cursor`. Unknown `sort` / `status` values or
+    a malformed `today` → `400 VALIDATION_FAILED`.
 - **`POST /plans`** is **(idem)** (§1): a create whose answer was lost is retried with the same key and gets the
   same plan back instead of a second one. A retry with the same key but a changed body answers
   `422 IDEMPOTENCY_KEY_REUSED`, which means the first create succeeded (reload the plan list). A replayed

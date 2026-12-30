@@ -77,6 +77,13 @@ proof-of-payment settlements.
   `share = paidSoFar + stillToPay − toGetBack` (`paidSoFar` < 0 only if an expense was deleted/reduced after a
   confirmed payment). iOS: total row on `ExpensesView` → `PlanSpendingView`; red/green only in my own section.
 
+## Plan list order
+`GET /plans?sort=&status=&today=` (contract §6 "Plan list order"): without `sort`/`status` the old newest-joined
+list (`PlanService.myPlans`) runs unchanged; with either, `PlanListService` → `PlanDateListRepository` (keyset on
+`(group, key1, key2, id)`, cursor `PlanListCursor` bound to sort/status/today). iOS opens with SMART + the local day;
+`PlanListOrder` mirrors the server's keys for inserting a new plan; `PlanListControls` = chips + sort menu; the
+app-icon badge updates only from the unfiltered list.
+
 ## Phase 3 progress (branch `phase-3-auth-and-api`)
 Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".
 - **Done:**

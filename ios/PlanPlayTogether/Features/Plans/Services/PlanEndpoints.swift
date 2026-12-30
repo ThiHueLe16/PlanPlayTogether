@@ -6,6 +6,11 @@ enum PlanEndpoints {
         Endpoint(.get, "/plans", query: page.queryItems)
     }
 
+    /// Ordered and filtered by date; a `nextCursor` must go back with the same `order`.
+    static func plans(_ page: PageRequest, order: PlanListOrder) -> Endpoint<CursorPage<PlanSummary>> {
+        Endpoint(.get, "/plans", query: page.queryItems + order.queryItems)
+    }
+
     /// (idem): one key per create form, reused for every retry.
     static func create(_ body: CreatePlanBody, idempotencyKey: IdempotencyKey) -> Endpoint<PlanDetail> {
         Endpoint(.post, "/plans", body: body, idempotencyKey: idempotencyKey)
