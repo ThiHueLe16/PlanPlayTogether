@@ -10,8 +10,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Sends to the plan topics (contract §10). New messages go out only after their transaction committed, so nobody
- * sees a message that then rolls back. A failed send is logged, never thrown: the data is saved and clients
+ * Sends to the plan topics (contract §10). New messages and activity signals go out only after their transaction
+ * committed, so nobody sees a change that then rolls back. A failed send is logged, never thrown: the data is saved and clients
  * catch up through the REST list.
  */
 @Component
@@ -34,8 +34,12 @@ public class ChatBroadcaster {
         send("/topic/plans/" + planId + "/messages", message);
     }
 
+    /**
+     * After the current transaction (if any) committed: a client refetching on the signal must find what changed —
+     * also the {@code plan_activity} row the listener writes in the same transaction (the badges).
+     */
     public void activity(UUID planId, ActivitySignal signal) {
-        send("/topic/plans/" + planId + "/activity", signal);
+        afterCommit(() -> send("/topic/plans/" + planId + "/activity", signal));
     }
 
     private void send(String destination, Object payload) {

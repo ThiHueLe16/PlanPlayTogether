@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.DomainAssertions;
 import com.planplaytogether.common.error.ErrorCode;
+import com.planplaytogether.common.ratelimit.RedisWindowCounter;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -23,7 +24,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 class InviteLookupLimiterTest {
 
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    private final InviteLookupLimiter limiter = new InviteLookupLimiter(redis, new PlanProperties(Duration.ofDays(30),
+    private final InviteLookupLimiter limiter = new InviteLookupLimiter(new RedisWindowCounter(redis), new PlanProperties(Duration.ofDays(30),
             "https://ppt.app/i", 200, Duration.ofDays(90), 20, Duration.ofHours(1)));
     private final UUID user = UUID.randomUUID();
 

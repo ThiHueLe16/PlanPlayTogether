@@ -7,6 +7,7 @@ import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.media.MediaUrls;
 import com.planplaytogether.plan.PlanBalances;
 import com.planplaytogether.plan.PlanRole;
+import com.planplaytogether.plan.PlanUnread;
 import com.planplaytogether.plan.PlanUnreadCounts;
 import com.planplaytogether.plan.repository.MemberPreviewRow;
 import com.planplaytogether.plan.repository.PlanCardRow;
@@ -64,17 +65,18 @@ public class PlanViewAssembler {
         Map<UUID, Long> nets = balanceSource == null ? Map.of() : balanceSource.netByPlan(userId, planIds);
         PlanUnreadCounts unreadSource = unreadCounts.getIfAvailable();
         Map<UUID, Instant> joinedAt = new LinkedHashMap<>();
-        cards.stream().filter(card -> card.joinedAt() != null)   // a card built for a just-created plan has none
+        cards.stream().filter(card -> card.joinedAt() != null)   // no join time found: nothing reads as unread
                 .forEach(card -> joinedAt.put(card.id(), card.joinedAt()));
-        Map<UUID, Integer> unread = unreadSource == null ? Map.of() : unreadSource.unreadByPlan(userId, joinedAt);
+        Map<UUID, PlanUnread> unread = unreadSource == null ? Map.of() : unreadSource.unreadByPlan(userId, joinedAt);
         List<UUID> coverIds = cards.stream().map(PlanCardRow::coverMediaId).filter(Objects::nonNull).toList();
         Map<UUID, MediaUrls> covers = coverIds.isEmpty() ? Map.of() : media.urlsOf(coverIds);
 
         List<PlanSummaryView> views = new ArrayList<>(cards.size());
         for (PlanCardRow card : cards) {
+            PlanUnread planUnread = unread.getOrDefault(card.id(), PlanUnread.NONE);
             views.add(new PlanSummaryView(card.id(), card.title(), card.destination(), card.startDate(),
                     card.endDate(), card.currency(), coverUrl(covers, card.coverMediaId()), previews.avatars(card.id()),
-                    previews.memberCount(card.id()), unread.getOrDefault(card.id(), 0),
+                    previews.memberCount(card.id()), planUnread.total(), planUnread,
                     Money.of(nets.getOrDefault(card.id(), 0L), card.currency())));
         }
         return views;
@@ -85,7 +87,8 @@ public class PlanViewAssembler {
         PlanDetailRow plan = plans.findDetail(planId)
                 .orElseThrow(() -> new DomainException(ErrorCode.PLAN_NOT_FOUND, "This plan does not exist."));
         PlanCardRow card = new PlanCardRow(plan.id(), plan.title(), plan.destination(), plan.startDate(),
-                plan.endDate(), plan.currency(), plan.coverMediaId(), null);
+                plan.endDate(), plan.currency(), plan.coverMediaId(),
+                members.findActiveJoinedAt(planId, userId).orElse(null));   // the badges on the plan screen
         PlanSummaryView summary = summaries(userId, List.of(card)).getFirst();
         UserSummary createdBy = users.summariesOf(List.of(plan.createdBy())).get(plan.createdBy());
         return new PlanDetailView(summary, plan.description(), days(plan.startDate(), plan.endDate()), myRole,

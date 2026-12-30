@@ -9,6 +9,8 @@ import com.planplaytogether.auth.api.dto.VerifyOtpRequest;
 import com.planplaytogether.auth.service.AuthSessionService;
 import com.planplaytogether.auth.service.OtpChallengeService;
 import com.planplaytogether.auth.service.OtpVerificationService;
+import com.planplaytogether.common.web.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,18 +27,21 @@ public class AuthController {
     private final OtpChallengeService challenges;
     private final OtpVerificationService verification;
     private final AuthSessionService sessions;
+    private final ClientIpResolver clientIps;
 
     public AuthController(OtpChallengeService challenges, OtpVerificationService verification,
-            AuthSessionService sessions) {
+            AuthSessionService sessions, ClientIpResolver clientIps) {
         this.challenges = challenges;
         this.verification = verification;
         this.sessions = sessions;
+        this.clientIps = clientIps;
     }
 
     @PostMapping("/otp/request")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public OtpChallengeResponse requestOtp(@Valid @RequestBody RequestOtpRequest request) {
-        return OtpChallengeResponse.from(challenges.request(request.channel(), request.identifier()));
+    public OtpChallengeResponse requestOtp(@Valid @RequestBody RequestOtpRequest request, HttpServletRequest http) {
+        return OtpChallengeResponse.from(
+                challenges.request(request.channel(), request.identifier(), clientIps.resolve(http)));
     }
 
     @PostMapping("/otp/verify")

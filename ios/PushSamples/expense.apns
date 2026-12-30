@@ -1,0 +1,6 @@
+{
+  "Simulator Target Bundle": "com.planplaytogether.app",
+  "aps": { "alert": { "title": "Lisbon long weekend", "body": "Ben added “Dinner at Ramiro” · EUR 96.00" }, "thread-id": "p-lisbon", "sound": "default" },
+  "planId": "p-lisbon",
+  "target": { "type": "EXPENSE", "id": "e-dinner" }
+}

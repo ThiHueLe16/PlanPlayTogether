@@ -3,6 +3,8 @@ package com.planplaytogether.plan.api;
 import com.planplaytogether.ApiTestSupport;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,12 +16,15 @@ import org.junit.jupiter.api.Test;
 /** {@code /plans} create, list, detail, edit (contract §6). */
 class PlanControllerIT extends ApiTestSupport {
 
+    private static final String PLAN_JSON =
+            "{\"title\":\"Trip\",\"startDate\":\"2026-12-12\",\"endDate\":\"2026-12-14\",\"currency\":\"EUR\"}";
+
     // ---------------------------------------------------------------- create
 
     @Test
     void createReturnsDetailWithCreatorAsOwner() throws Exception {
         TestUser anna = newUser();
-        postAs(anna, "/api/v1/plans", """
+        createPlanRequest(anna, """
                 {"title":"  Munich Weekend ","description":"Beer & pretzels","destination":"Munich",
                  "startDate":"2026-12-12","endDate":"2026-12-14","currency":"EUR"}""")
                 .andExpect(status().isCreated())
@@ -50,8 +55,60 @@ class PlanControllerIT extends ApiTestSupport {
         expectFieldError(createWith(anna, "\"endDate\":\"2027-12-13\""), "endDate");   // 366 days later
         expectFieldError(createWith(anna, "\"currency\":\"XXX\""), "currency");
         expectFieldError(createWith(anna, "\"currency\":\"eur\""), "currency");
-        expectFieldError(postAs(anna, "/api/v1/plans",
+        expectFieldError(createPlanRequest(anna,
                 "{\"title\":\"Trip\",\"endDate\":\"2026-12-14\",\"currency\":\"EUR\"}"), "startDate");
+    }
+
+    @Test
+    void createRequiresAnIdempotencyKey() throws Exception {
+        expectFieldError(createPlanRequest(newUser(), PLAN_JSON, null), "Idempotency-Key");
+    }
+
+    @Test
+    void aRetriedCreateReplaysTheFirstPlanInsteadOfMakingASecond() throws Exception {
+        TestUser anna = newUser();
+        String key = UUID.randomUUID().toString();
+        String first = createPlanRequest(anna, PLAN_JSON, key)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        createPlanRequest(anna, PLAN_JSON, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(JsonPath.<String>read(first, "$.id")));
+        getAs(anna, "/api/v1/plans").andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    void aFailedCreateKeepsNothingSoItsKeyCanBeRetriedWithACorrectedBody() throws Exception {
+        TestUser anna = newUser();
+        String key = UUID.randomUUID().toString();
+        String withUnknownCover = PLAN_JSON.replace("}", ",\"coverMediaId\":\"" + UUID.randomUUID() + "\"}");
+        expectError(createPlanRequest(anna, withUnknownCover, key), 404, "MEDIA_NOT_FOUND");
+
+        UUID cover = upload(anna, "PLAN_COVER");
+        String withCover = PLAN_JSON.replace("}", ",\"coverMediaId\":\"" + cover + "\"}");
+        String first = createPlanRequest(anna, withCover, key)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.coverUrl").exists())
+                .andReturn().getResponse().getContentAsString();
+
+        // The replay attaches the cover once and keeps the plan's version.
+        createPlanRequest(anna, withCover, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.version").value(JsonPath.<Integer>read(first, "$.version")));
+        getAs(anna, "/api/v1/plans").andExpect(jsonPath("$.items", hasSize(1)));
+    }
+
+    @Test
+    void theSameKeyWithAnotherPlanIsRefused() throws Exception {
+        TestUser anna = newUser();
+        String key = UUID.randomUUID().toString();
+        createPlanRequest(anna, PLAN_JSON, key).andExpect(status().isCreated());
+
+        expectError(createPlanRequest(anna, PLAN_JSON.replace("Trip", "Other trip"), key), 422,
+                "IDEMPOTENCY_KEY_REUSED");
     }
 
     @Test
@@ -335,6 +392,6 @@ class PlanControllerIT extends ApiTestSupport {
         List<String> fields = new java.util.ArrayList<>(List.of(base.split(",(?=\")")));
         fields.removeIf(field -> field.startsWith(key));
         fields.add(override);
-        return postAs(user, "/api/v1/plans", "{" + String.join(",", fields) + "}");
+        return createPlanRequest(user, "{" + String.join(",", fields) + "}");
     }
 }

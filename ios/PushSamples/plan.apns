@@ -1,0 +1,6 @@
+{
+  "Simulator Target Bundle": "com.planplaytogether.app",
+  "aps": { "alert": { "title": "Lisbon long weekend", "body": "Maya joined the plan" }, "thread-id": "p-lisbon", "sound": "default" },
+  "planId": "p-lisbon",
+  "target": { "type": "PLAN" }
+}

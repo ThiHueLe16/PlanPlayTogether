@@ -2,6 +2,7 @@ package com.planplaytogether.chat.service;
 
 import com.planplaytogether.chat.domain.ActivityType;
 import com.planplaytogether.chat.domain.ChatRefType;
+import com.planplaytogether.chat.domain.PlanSection;
 import com.planplaytogether.common.money.CurrencyMinorUnits;
 import com.planplaytogether.common.money.Money;
 import com.planplaytogether.expense.ExpenseDeletedEvent;
@@ -24,7 +25,8 @@ import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Other modules' domain events → SYSTEM chat messages and activity signals (subscription drops:
+ * Other modules' domain events → SYSTEM chat messages, activity records for the section badges
+ * ({@link PlanActivityRecorder}) and activity signals (subscription drops:
  * {@link PlanSubscriptionDropper}). Runs after the
  * publishing transaction committed, asynchronously, in a transaction of its own (Spring Modulith tracks each
  * delivery in {@code event_publication}). Texts are English snapshots with a {@code ref} for tap-through.
@@ -35,11 +37,14 @@ public class ChatEventListener {
     private final SystemMessageWriter system;
     private final ChatBroadcaster broadcaster;
     private final UserAccounts users;
+    private final PlanActivityRecorder activity;
 
-    public ChatEventListener(SystemMessageWriter system, ChatBroadcaster broadcaster, UserAccounts users) {
+    public ChatEventListener(SystemMessageWriter system, ChatBroadcaster broadcaster, UserAccounts users,
+            PlanActivityRecorder activity) {
         this.system = system;
         this.broadcaster = broadcaster;
         this.users = users;
+        this.activity = activity;
     }
 
     @ApplicationModuleListener
@@ -48,12 +53,14 @@ public class ChatEventListener {
         system.write(event.planId(), "expense-logged:" + event.expenseId(),
                 name(people, event.actorId()) + " added “" + event.title() + "” · " + format(event.amount()),
                 ChatRefType.EXPENSE, event.expenseId());
+        activity.record(event.planId(), PlanSection.EXPENSES, event.expenseId(), event.actorId());
         signal(event.planId(), ActivityType.EXPENSE_CHANGED, event.expenseId(), people.get(event.actorId()));
         signal(event.planId(), ActivityType.BALANCES_CHANGED, null, people.get(event.actorId()));
     }
 
     @ApplicationModuleListener
     void on(ExpenseEditedEvent event) {
+        activity.record(event.planId(), PlanSection.EXPENSES, event.expenseId(), event.actorId());
         UserSummary actor = people(event.actorId()).get(event.actorId());
         signal(event.planId(), ActivityType.EXPENSE_CHANGED, event.expenseId(), actor);
         if (event.balancesChanged()) {
@@ -67,6 +74,7 @@ public class ChatEventListener {
         system.write(event.planId(), "expense-deleted:" + event.expenseId(),
                 name(people, event.actorId()) + " deleted “" + event.title() + "” · " + format(event.amount()),
                 ChatRefType.EXPENSE, event.expenseId());
+        activity.record(event.planId(), PlanSection.EXPENSES, event.expenseId(), event.actorId());
         signal(event.planId(), ActivityType.EXPENSE_CHANGED, event.expenseId(), people.get(event.actorId()));
         signal(event.planId(), ActivityType.BALANCES_CHANGED, null, people.get(event.actorId()));
     }
@@ -88,6 +96,7 @@ public class ChatEventListener {
             system.write(event.planId(), "settlement:" + event.settlementId() + ":" + event.status(), body,
                     ChatRefType.SETTLEMENT, event.settlementId());
         }
+        activity.record(event.planId(), PlanSection.EXPENSES, event.settlementId(), event.actorId());
         UserSummary actor = people.get(event.actorId());
         signal(event.planId(), ActivityType.SETTLEMENT_CHANGED, event.settlementId(), actor);
         if ("CONFIRMED".equals(event.status())) {
@@ -101,11 +110,13 @@ public class ChatEventListener {
         system.write(event.planId(), "event-created:" + event.eventId(),
                 name(people, event.actorId()) + " added “" + event.title() + "” to the itinerary", ChatRefType.EVENT,
                 event.eventId());
+        activity.record(event.planId(), PlanSection.ITINERARY, event.eventId(), event.actorId());
         signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(), people.get(event.actorId()));
     }
 
     @ApplicationModuleListener
     void on(ItineraryEventChanged event) {
+        activity.record(event.planId(), PlanSection.ITINERARY, event.eventId(), event.actorId());
         signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(),
                 people(event.actorId()).get(event.actorId()));
     }
@@ -121,6 +132,10 @@ public class ChatEventListener {
             body += ", deleting " + deleted + " of its expenses";
         }
         system.write(event.planId(), "event-deleted:" + event.eventId(), body, ChatRefType.EVENT, event.eventId());
+        activity.record(event.planId(), PlanSection.ITINERARY, event.eventId(), event.actorId());
+        if (event.movedExpenses() + event.deletedExpenses() > 0) {   // its expenses, as one change
+            activity.record(event.planId(), PlanSection.EXPENSES, event.eventId(), event.actorId());
+        }
         UserSummary actor = people.get(event.actorId());
         signal(event.planId(), ActivityType.EVENT_CHANGED, event.eventId(), actor);
         // One signal for all of the event's expenses (moved to plan level or deleted), not one per expense.

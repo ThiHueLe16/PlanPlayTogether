@@ -29,12 +29,21 @@ ppt:
     path-style-access: true
   auth:
     cleanup-cron: "-"   # tests call AuthCleanupJob directly
+  otp:
+    max-requests-per-ip: 100000   # every MockMvc request comes from 127.0.0.1; OtpAbuseLimitsIT tests the limit
   sms:
     provider: mail-capture   # SMS codes arrive through the mocked JavaMailSender
+    max-sends-per-hour: 100000    # one Redis for all tests; OtpAbuseLimitsIT tests the budget
   media:
     cleanup-cron: "-"   # tests call MediaCleanupService directly
   plans:
     purge-cron: "-"   # tests call PlanPurgeService directly
+  push:
+    provider: log
+    dispatch-cron: "-"   # tests call PushDispatchService directly
+    dedupe-cleanup-cron: "-"
+  chat:
+    activity-cleanup-cron: "-"   # PlanUnreadIT calls PlanActivityCleanupJob directly
 
 # API docs only in dev/test (off in the base config).
 springdoc:

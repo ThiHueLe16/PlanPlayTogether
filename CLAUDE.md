@@ -12,10 +12,43 @@ proof-of-payment settlements.
 
 ## Commands
 - Infra: `docker compose up -d` (mailpit UI: http://localhost:8025, Garage S3 API: http://localhost:3900, Garage admin UI: http://localhost:3903)
+- Real iPhone (free Apple ID, same Wi-Fi as the Mac): the Debug app and the dev backend's S3 endpoint use the Mac's
+  Bonjour name `this-macbook-pro.local` — **lower case**, since iOS lower-cases hosts and the presigned URL's
+  signature covers the host (mixed case → 403, no photos). Garage's S3 port is published on the LAN for this. Renamed
+  Mac → update `ios/Config/Debug.xcconfig` and `S3_ENDPOINT` in `application-dev.yml`.
 - Backend run: `cd backend && ./gradlew bootRun` — uses the `dev` profile (`application-dev.yml`). The base `application.yml` has no secret defaults; other environments must set `DB_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_HOST`, `MAIL_HOST`, `JWT_SECRET`, `PUBLIC_BASE_URL`, `S3_*`; SMS sign-in needs `SMS_PROVIDER=twilio` + `TWILIO_*` (Swagger: http://localhost:8080/swagger-ui)
 - Backend unit tests: `./gradlew test` · integration (Docker needed): `./gradlew integrationTest` · all: `./gradlew check`
 - Single test: `./gradlew test --tests "*SplitCalculatorTest"`
-- iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 16' -quiet`
+- iOS tests: `cd ios && xcodebuild test -project PlanPlayTogether.xcodeproj -scheme PlanPlayTogether -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -quiet` (includes the UI tests in `PlanPlayTogetherUITests`, which run the app on sample data via the DEBUG-only `-sample-data` launch argument; add `-skip-testing:PlanPlayTogetherUITests` for unit tests only)
+
+## Running the app (the user's guide — they are new to iOS/servers; explain plainly)
+- The Mac is the server for now (no hosting yet, on purpose: free). Data lives in Docker on the Mac; the phone only
+  shows it. The app works only while the Mac is awake, OrbStack + backend run, and the phone is on the same Wi-Fi.
+- Every time: open **OrbStack**, then in Terminal
+  `cd ~/SideProjectLearning/PlanPlayTogether && docker compose up -d && cd backend && ./gradlew bootRun`; wait for
+  `Started PlanPlayTogetherApplication`, keep that window open (Ctrl+C stops it). Sign-in codes: Mailpit
+  http://localhost:8025. Xcode is needed only to install.
+- Only one backend on port 8080: if Claude started one in its session (`bootRun` in the background), stop it before the
+  user starts theirs.
+- **Simulator:** Xcode → pick a simulator → ▶. Several simulators share the name "iPhone 18 Pro": use ids with
+  `simctl` (`xcrun simctl list devices booted`), names break.
+- **iPhone** (huệ's iPhone, iPhone 14 Pro Max, iOS 26): free Apple ID, Personal Team `V49WAW59VF` set in the app
+  target with **Automatic** signing (Manual hides the team). Developer Mode is on; the device was trusted. Wi-Fi
+  installs after "Connect via network" (Xcode → device menu → Manage Run Destinations…). A free-account install
+  **expires after 7 days** → ▶ again. No push on the real phone until the paid account (step 4 below).
+- **Push test without Apple:** `xcrun simctl push <simulator-id> com.planplaytogether.app ios/PushSamples/chat.apns`
+  (also `expense`, `settlement`, `plan`; sample ids → "Plan not available" on a real account unless `planId` is edited).
+  A change on one simulator does NOT show a banner on another until APNs (step 4).
+- **Going live later** needs both: a server (hosting, §8 of the implementation plan; Release points at the
+  placeholder `https://api.ppt.app`) and the $99/year Apple Developer account (TestFlight/App Store, APNs).
+
+## What's left (pick up here)
+1. Polish (backend): session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+2. iOS follow-ups: chat image cache, unsent messages kept when the chat closes, link detection; the push gaps listed
+   under step 3 below; Universal Links (`https://ppt.app/auth/verify`, needs a domain + Apple account).
+3. **Waiting for the user:** APNs (step 4 below) — only when they say they have the Apple Developer account; hosting —
+   only when they want to go live (compare providers and prices with them first).
+4. Phase 5 (implementation plan): offline cache, accessibility, localization (EN/DE/VI), CI.
 
 ## Non-negotiable rules
 1. **One responsibility per file.** One public class/record/enum/interface (Java) or one primary type/View (Swift) per file. No controllers with business logic, no entities as DTOs, no `Utils`/`Helpers`/`Manager` dumping grounds, no multi-screen SwiftUI files.
@@ -28,7 +61,7 @@ proof-of-payment settlements.
 4. **FX snapshot.** An expense stores original amount + currency, `fx_rate` (NUMERIC(18,8)), `fx_rate_source` (NONE/SUGGESTED/MANUAL), `fx_rate_as_of`, and converted `amount_minor` in plan currency. Convert once at save/edit with HALF_EVEN. Balances read only stored converted amounts — never live rates. The user can always override the suggested rate.
 5. **Splits & balances.** Only selected participants get a split row (non-participants owe nothing; event attendees pre-select). Splits sum exactly to the total; remainder cents go deterministically (EQUAL: first N by userId; SHARES: largest remainder, ties by userId) — "by userId" is always `UserIdOrder.CANONICAL` (lower-case UUID string order), never `UUID.compareTo`. Balances are **strict pairwise** (no rerouting via third parties); only CONFIRMED settlements reduce a pair.
 6. **Settlements.** `PENDING_CONFIRMATION → CONFIRMED | REJECTED | CANCELLED`. Debtor creates/cancels (proof screenshot required), creditor confirms/rejects. Amount ≤ open pairwise balance.
-7. **Resilience.** Schema changes only via a **new** Flyway migration (never edit an applied one). The schema enforces plan currency, membership and one-pending-settlement-per-pair with FKs/unique indexes — map those violations to the contract's error codes, don't bypass them. `@Version` on plans, itinerary_events, expenses, settlements → 409 `VERSION_CONFLICT`. `Idempotency-Key` header on expense create and settlement create/confirm/reject. Cursor pagination on lists and chat.
+7. **Resilience.** Schema changes only via a **new** Flyway migration (never edit an applied one). The schema enforces plan currency, membership and one-pending-settlement-per-pair with FKs/unique indexes — map those violations to the contract's error codes, don't bypass them. `@Version` on plans, itinerary_events, expenses, settlements → 409 `VERSION_CONFLICT`. `Idempotency-Key` header on plan create, expense create and settlement create/confirm/reject. Cursor pagination on lists and chat.
 8. **Deletion & membership.** Soft delete (`deleted_at`) for plans, events, expenses; plans restorable for 30 days, then purged by `PlanPurgeJob` (which first queues the plan's S3 objects for deletion via `MediaLibrary.releasePlanMedia` — `media_objects.plan_id` → `media_deletions` outbox — then runs `SET CONSTRAINTS ALL DEFERRED` + `DELETE FROM plans` in one transaction — the membership, currency and media FKs are deferrable for exactly this; purged plans leave a `plan_tombstones` row for `410 PLAN_PURGED`). `plan_members` rows are never deleted (status ACTIVE/LEFT/REMOVED). Leaving requires a zero balance with everyone; the owner transfers ownership first. Every destructive UI action uses a confirmation dialog stating the impact; plan delete requires typing the plan name.
 9. **Security.** Every plan-scoped endpoint and STOMP subscription checks membership via `PlanAccessGuard`. OTPs and tokens stored hashed. Tokens on iOS only in Keychain. Never log OTPs, tokens or proof URLs.
 10. **API layer.** Request DTOs validated with Bean Validation; responses are records; all errors use the envelope `{code, message, details, traceId}` with codes from `docs/api-contract.md`.
@@ -39,6 +72,17 @@ proof-of-payment settlements.
 - `common/money/`: `Money`, `CurrencyMinorUnits`, `FxRate` (+`FxRateSource`), `FxSnapshot`, `FxConverter`; `common/error/`: `ErrorCode` (mirrors contract §11), `DomainException`.
 - `expense/domain/`: `SplitCalculator`, `PairwiseBalanceCalculator` → `PairwiseBalances` (`viewFor`, `debtOf`, `hasOpenBalance`), `SettlementStateMachine`, `SettlementCreationPolicy`, `UserIdOrder`.
 - Phase 3 services feed these from SQL aggregates and map `DomainException` to the error envelope; don't re-implement the math elsewhere.
+- "Who paid what": `expense/domain/SpendingCalculator` (fed by `SpendingRepository`, one aggregate, + `PairwiseBalances`,
+  never re-computed) behind `GET /plans/{id}/spending` (contract §8 "Spending response"); per person
+  `share = paidSoFar + stillToPay − toGetBack` (`paidSoFar` < 0 only if an expense was deleted/reduced after a
+  confirmed payment). iOS: total row on `ExpensesView` → `PlanSpendingView`; red/green only in my own section.
+
+## Plan list order
+`GET /plans?sort=&status=&today=` (contract §6 "Plan list order"): without `sort`/`status` the old newest-joined
+list (`PlanService.myPlans`) runs unchanged; with either, `PlanListService` → `PlanDateListRepository` (keyset on
+`(group, key1, key2, id)`, cursor `PlanListCursor` bound to sort/status/today). iOS opens with SMART + the local day;
+`PlanListOrder` mirrors the server's keys for inserting a new plan; `PlanListControls` = chips + sort menu; the
+app-icon badge updates only from the unfiltered list.
 
 ## Phase 3 progress (branch `phase-3-auth-and-api`)
 Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".
@@ -62,7 +106,77 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
   - Domain events (module root package) are handled with `@ApplicationModuleListener` (async after commit, `@EnableAsync`); chat turns them into SYSTEM messages and STOMP activity signals.
   - Extension points the lower module declares (`PlanBalances`, `PlanContentCounter`, `EventExpenseLinks`, `EventExpenseTotals`) are implemented by the higher module.
 - **Next:**
-  - Polish: per-IP rate limits (per-IP or a global SMS cap is a prod blocker for Twilio: SMS pumping), session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+  - Polish. Done: OTP limits per address and per IP (`OtpIpRateLimiter`) and a global SMS budget (`SmsBudget`), on
+    `common/ratelimit` and `common/web/ClientIpResolver` (forwarded headers only from `ppt.http.trusted-proxies`).
+    Left: session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
+
+## Activity & notifications (branch `phase-4-ios`; steps 1–3 done, step 4 waits for the Apple account)
+Goal: show *where* the news is inside a plan, and push notifications that respect the iOS permission.
+Decisions: chat badge counts people's messages only; itinerary/expense activity gets its own badges; the plan-list
+badge is the sum. Notification text shows the content ("Anna: See you at 8!") — iOS's own "Show Previews" setting
+hides it when the user wants. Never notify a user about their own action; never put OTPs, tokens or proof URLs in a push.
+1. **Per-section unread — done (reviewed).** Backend: chat writes `plan_activity` (V12; every itinerary/expense
+   change incl. edits and photos, from `ChatEventListener` via `PlanActivityRecorder`) and `plan_section_reads` (seen
+   markers); `PlanUnreadRepository` = one SQL for `unread {chat, itinerary, expenses}` (chat: TEXT/IMAGE only;
+   sections: distinct entities changed by others); exported `plan/PlanUnread`; `PUT /plans/{id}/seen/{section}`
+   (`PlanSeenController`); plan detail now gets the join time (its count used to be always 0); activity signals go
+   out after commit; chat also counts others' join/leave lines; `PlanActivityCleanupJob` drops rows after 90 days
+   (`ppt.chat.activity-retention`). Known gaps: an event replayed after a restart can show once more as new; a
+   change committed in the same instant as a seen marker can lose its badge. iOS: `PlanUnread`, `PlanSeenSection`, badges on the plan rows, `SeenTracking` marks a section
+   seen on open and on the way back (open sections stay cleared whatever an older answer says),
+   `PlanDetailViewModel.followActivity` keeps them live with one coalesced reload.
+2. **Push, backend — done (reviewed).** `notification` module (contract §12): `PUT /devices` +
+   `POST /devices/unregister` (token in the body, `push_devices`, V13), `GET/PUT /plans/{id}/notifications` (mute,
+   `plan_push_mutes`), `PushEventListener` on the domain events + new `chat/ChatMessagePostedEvent` → `PushQueue`
+   (active members − actor − muted − without device; settlements only to the other side; `push_dedupe` keys kept 7
+   days) → `push_outbox` (one row per notification **and device**) → `PushDispatchJob`/`PushDispatchService` (every
+   5 s: claim with a 2-min lease, send outside any transaction, settle per row; membership and mute re-checked;
+   backoff) → `PushSender` returning the sealed `PushResult` (Sent / Retry(after) / Unregistered(at) / Rejected /
+   ProviderFailure): `ppt.push.provider` = `none` (default) | `log` (dev/test, `LogPushSender`). New plan export
+   `PlanTitles` (also deleted plans). Scheduler pool 4. Known gaps: sign-out that never reached the server; a plan
+   deleted twice within 7 days notifies once.
+3. **Push, iOS — done (reviewed).**
+   - `Core/Notifications`:
+     - `PushRegistrar` (`@MainActor @Observable`) keeps `PUT /devices` / `POST /devices/unregister` in step with
+       the iOS permission. The token lives in memory only, and only a change is re-sent. It re-checks on every
+       activation.
+     - Sign-out: `AppCoordinator.beforeSignOut` unregisters (≤ 2 s, while the session still works), then
+       `signedOut()` retires the token with iOS and clears delivered notifications and the badge.
+     - `NotificationCenterClient` / `RemoteNotificationRegistration` wrap the system; Preview/No-op versions are
+       used for sample data and previews.
+     - `NotificationTarget` parses the payload. `NotificationRouter` holds a tap until the plans screen takes it.
+       `ChatOnScreen` lets the visible chat suppress its banners.
+     - `NotificationScreens` (environment) plugs the Notifications feature's screens into Plans.
+   - `App/AppDelegate` (`@UIApplicationDelegateAdaptor`) receives the token (buffered until `connect`) and is the
+     `UNUserNotificationCenterDelegate`: no banner while signed out or for the chat on screen.
+   - `Features/Notifications`:
+     - `NotificationPrePromptSheet`: once, after creating or joining a plan, via the sheet's `onDismiss`.
+     - `NotificationSettingsView` (Account menu): status, "Turn on", or "Open Settings".
+     - `PlanNotificationsSection` + `PlanNotificationsViewModel`: mute, in plan settings.
+   - `PlansHomeView` routes a tap: pops to the plan, then pushes chat / event / expense / payments once the plan
+     has loaded. The app-icon badge is the sum of the loaded plans' unread.
+   - DEBUG launch arguments: `-open-notification planId:KIND[:id]` (a tap without a push) and
+     `-notifications-not-determined`.
+   - Simulator test payloads: `ios/PushSamples/*.apns` (`xcrun simctl push booted com.planplaytogether.app …`).
+   - Known gaps:
+     - a tap closes a draft open deeper in a plan (an expense form) without asking;
+     - the badge counts only the plan pages loaded;
+     - the payment notification opens the payments list, not that payment.
+4. **Real APNs — WAITING for the user's paid Apple Developer Program membership; don't start before they say so.**
+   Until then a change made on one simulator shows no banner on another (the backend's `log` provider only logs
+   it); only `xcrun simctl push` with `ios/PushSamples/*.apns` shows banners. The user knows and agreed (2026-12-18).
+   Optional idea, not wanted for now: a dev-only `simctl` provider that delivers via `xcrun simctl push` to the
+   simulator each user's app runs on.
+   Then: create an APNs auth key (.p8, Key ID, Team ID) at developer.apple.com, enable the Push Notifications
+   capability + `aps-environment` entitlement in Xcode, add `APNS` to `PushProvider` and an `ApnsPushSender`
+   (`ppt.push.apns.{key-id, team-id, private-key, topic (bundle id), timeouts}`, checked at startup like Twilio):
+   HTTP/2 + ES256 JWT cached ~50 min (not more often: TooManyProviderTokenUpdates), host by
+   `PushDevice.environment`, headers `apns-push-type: alert`, `apns-priority: 10`, `apns-topic`,
+   `apns-collapse-id` = `PushMessage.collapseId`, optional `apns-expiration`; payload as contract §12. Map answers:
+   200 → Sent; 410 → Unregistered(timestamp); 400 BadDeviceToken/DeviceTokenNotForTopic → Unregistered(now);
+   400 PayloadTooLarge/BadTopic → Rejected; 403 Invalid/ExpiredProviderToken → ProviderFailure; 429/5xx →
+   Retry(Retry-After). Never log the URL (it holds the token). Consider `sendAll` for HTTP/2 multiplexing and an
+   app-icon `badge` (needs a per-user unread total). Test against a stub HTTP/2 server, then a real iPhone.
 
 ## Testing expectations
 - Any change to money/FX/split/balance/settlement logic ships with unit tests covering remainders, currency exponents, non-participants and invalid input.

@@ -1,0 +1,6 @@
+{
+  "Simulator Target Bundle": "com.planplaytogether.app",
+  "aps": { "alert": { "title": "Lisbon long weekend", "body": "Ben says they paid you EUR 32.00. Check the proof and confirm." }, "thread-id": "p-lisbon", "sound": "default" },
+  "planId": "p-lisbon",
+  "target": { "type": "SETTLEMENT", "id": "s-1" }
+}
