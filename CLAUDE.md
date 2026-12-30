@@ -42,7 +42,21 @@ proof-of-payment settlements.
 - **Going live later** needs both: a server (hosting, §8 of the implementation plan; Release points at the
   placeholder `https://api.ppt.app`) and the $99/year Apple Developer account (TestFlight/App Store, APNs).
 
+## Where things are (as of 2026-12-30)
+- **GitHub:** public repo https://github.com/ThiHueLe16/PlanPlayTogether (remote `origin`, HTTPS, logged in with
+  `gh` as ThiHueLe16). **`main` is current**: Phases 1–4 and every approved feature are merged into it; the older
+  branches (`phase-*`, `feature/plan-expense-total`, `feature/plans-sort-filter`) are fully contained in `main`.
+- Last features done (approved, merged): plan total spending / "who paid what"; plan list sort (Smart / oldest /
+  newest) and status filters (All / Ongoing / Upcoming / Past); `README.md` with screenshots from sample data
+  (`docs/screenshots/`).
+- GitHub push protection once flagged the **fake** Twilio SID in `TwilioSmsSenderTest` (the user allowed it as
+  "used in tests"). Never put a real secret in the repo — it is public.
+- Hosting: the user looked at Oracle Cloud Always Free (they live in Munich → Zurich region, billing country
+  Germany); nothing is set up yet.
+
 ## What's left (pick up here)
+0. **New small features from the user, one at a time**, with the feature workflow under "Workflow" below. Ask the
+   user what the next one is.
 1. Polish (backend): session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 2. iOS follow-ups: chat image cache, unsent messages kept when the chat closes, link detection; the push gaps listed
    under step 3 below; Universal Links (`https://ppt.app/auth/verify`, needs a domain + Apple account).
@@ -84,7 +98,7 @@ list (`PlanService.myPlans`) runs unchanged; with either, `PlanListService` → 
 `PlanListOrder` mirrors the server's keys for inserting a new plan; `PlanListControls` = chips + sort menu; the
 app-icon badge updates only from the unfiltered list.
 
-## Phase 3 progress (branch `phase-3-auth-and-api`)
+## Phase 3 progress (merged into `main`)
 Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".
 - **Done:**
   - auth (OTP/magic link, rotating refresh tokens, error envelope; SMS via Twilio with `ppt.sms.provider`)
@@ -110,7 +124,7 @@ Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 s
     `common/ratelimit` and `common/web/ClientIpResolver` (forwarded headers only from `ppt.http.trusted-proxies`).
     Left: session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 
-## Activity & notifications (branch `phase-4-ios`; steps 1–3 done, step 4 waits for the Apple account)
+## Activity & notifications (merged into `main`; steps 1–3 done, step 4 waits for the Apple account)
 Goal: show *where* the news is inside a plan, and push notifications that respect the iOS permission.
 Decisions: chat badge counts people's messages only; itinerary/expense activity gets its own badges; the plan-list
 badge is the sum. Notification text shows the content ("Anna: See you at 8!") — iOS's own "Show Previews" setting
@@ -184,6 +198,19 @@ hides it when the user wants. Never notify a user about their own action; never 
 - New ViewModels get tests with a mock repository.
 
 ## Workflow
+- **Feature workflow the user set (strict, every feature):** one feature at a time; backwards compatibility and
+  zero regressions first; additive changes only — no DB migrations, auth or public API shape changes unless strictly
+  needed, no new dependencies; if anything is ambiguous, stop and list options (AskUserQuestion).
+  1. Pre-check: new branch `feature/<name>` from an up-to-date `main` (never work on `main`), clean status, baseline
+     `./gradlew check` + full iOS tests (note the counts).
+  2. Minimal implementation + focused tests (backend unit/IT, iOS ViewModel/UI tests).
+  3. Re-run all tests, run the code-reviewer, start backend + app on the simulator for the user.
+  4. **STOP**: report (a) summary, (b) files touched, (c) exact test/build outputs vs. baseline, (d) how to test it
+     in the UI + caveats. **Do not commit until the user explicitly approves.**
+  5. On approval: remove what became unnecessary, update CLAUDE.md, `git add` only the feature's files,
+     `git commit -m "feat: <short description>"`, then (as the user asked once) merge into `main` with `--no-ff` and
+     `git push origin main` + the feature branch.
+  6. If the user rejects: roll back cleanly.
 - Before larger edits, use the `researcher` agent to map affected files; after edits, run `test-runner` and then `code-reviewer`.
 - Keep changes scoped; update `docs/api-contract.md` with any contract change.
 - Naming: Java `XxxController`, `XxxService`, `XxxRepository`, `XxxRequest`/`XxxResponse`; Swift `XxxView`, `XxxSheet`, `XxxViewModel`, `XxxRepository` (protocol) + `LiveXxxRepository`.
