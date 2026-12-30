@@ -9,6 +9,7 @@ final class MockExpensesRepository: ExpensesRepository {
     typealias SaveHandler = @Sendable (ExpenseBody) async throws(APIError) -> ExpenseDetail
     typealias DeleteHandler = @Sendable (String) async throws(APIError) -> Void
     typealias BalancesHandler = @Sendable () async throws(APIError) -> Balances
+    typealias SpendingHandler = @Sendable () async throws(APIError) -> PlanSpending
     typealias MembersHandler = @Sendable () async throws(APIError) -> [PlanMember]
     typealias RateHandler = @Sendable (String, String) async throws(APIError) -> SuggestedRate?
 
@@ -21,6 +22,7 @@ final class MockExpensesRepository: ExpensesRepository {
         var updated: [ExpenseBody] = []
         var deleted: [String] = []
         var balanceLoads = 0
+        var spendingLoads = 0
         var memberLoads = 0
         var rateRequests: [String] = []
     }
@@ -31,6 +33,7 @@ final class MockExpensesRepository: ExpensesRepository {
     private let onUpdate: SaveHandler
     private let onDelete: DeleteHandler
     private let onBalances: BalancesHandler
+    private let onSpending: SpendingHandler
     private let onMembers: MembersHandler
     private let onRate: RateHandler
     private let log = OSAllocatedUnfairLock(initialState: Log())
@@ -42,6 +45,7 @@ final class MockExpensesRepository: ExpensesRepository {
         onUpdate: @escaping SaveHandler = { _ throws(APIError) in ExpenseFixtures.dinnerDetail },
         onDelete: @escaping DeleteHandler = { _ throws(APIError) in },
         onBalances: @escaping BalancesHandler = { () throws(APIError) in ExpenseFixtures.balances },
+        onSpending: @escaping SpendingHandler = { () throws(APIError) in ExpenseFixtures.spending },
         onMembers: @escaping MembersHandler = { () throws(APIError) in ExpenseFixtures.members },
         onRate: @escaping RateHandler = { _, _ throws(APIError) in ExpenseFixtures.suggestion }
     ) {
@@ -51,6 +55,7 @@ final class MockExpensesRepository: ExpensesRepository {
         self.onUpdate = onUpdate
         self.onDelete = onDelete
         self.onBalances = onBalances
+        self.onSpending = onSpending
         self.onMembers = onMembers
         self.onRate = onRate
     }
@@ -91,6 +96,11 @@ final class MockExpensesRepository: ExpensesRepository {
     func balances(planId: String) async throws(APIError) -> Balances {
         log.withLock { $0.balanceLoads += 1 }
         return try await onBalances()
+    }
+
+    func spending(planId: String) async throws(APIError) -> PlanSpending {
+        log.withLock { $0.spendingLoads += 1 }
+        return try await onSpending()
     }
 
     func members(planId: String) async throws(APIError) -> [PlanMember] {

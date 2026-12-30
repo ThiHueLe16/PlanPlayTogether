@@ -44,6 +44,10 @@ struct ExpensesView: View {
                 BalancesView(viewModel: BalancesViewModel(
                     context: viewModel.context, repository: services.repository,
                     currentUser: services.currentUser, realtime: services.realtime))
+            case .spending:
+                PlanSpendingView(viewModel: PlanSpendingViewModel(
+                    context: viewModel.context, repository: services.repository,
+                    currentUser: services.currentUser, realtime: services.realtime))
             }
         }
         .sheet(isPresented: $isAdding) {
@@ -78,6 +82,7 @@ struct ExpensesView: View {
             }
             if viewModel.eventId == nil {
                 Section {
+                    spendingRow
                     balancesRow
                 }
             }
@@ -127,6 +132,27 @@ struct ExpensesView: View {
                 BalanceSummaryRow(me: balances.me)
             }
             .accessibilityIdentifier("open-balances")
+        }
+    }
+
+    @ViewBuilder
+    private var spendingRow: some View {
+        switch viewModel.spending {
+        case .idle, .loading:
+            ProgressView().frame(maxWidth: .infinity)
+        case .failed(let problem):
+            HStack {
+                Text(problem.message).foregroundStyle(.secondary)
+                Spacer()
+                if problem.canRetry {
+                    Button("Try again") { Task { await viewModel.load() } }.buttonStyle(.borderless)
+                }
+            }
+        case .loaded(let spending):
+            NavigationLink(value: ExpenseRoute.spending) {
+                SpendingTotalRow(spending: spending)
+            }
+            .accessibilityIdentifier("open-spending")
         }
     }
 

@@ -7,6 +7,8 @@ protocol ExpensesRepository: Sendable {
     func updateExpense(id: String, _ body: ExpenseBody) async throws(APIError) -> ExpenseDetail
     func deleteExpense(id: String) async throws(APIError)
     func balances(planId: String) async throws(APIError) -> Balances
+    /// The plan's total and who paid what.
+    func spending(planId: String) async throws(APIError) -> PlanSpending
     func members(planId: String) async throws(APIError) -> [PlanMember]
     func eventOptions(planId: String) async throws(APIError) -> [ExpenseEventOption]
     /// `nil` when the provider has no rate for the pair.

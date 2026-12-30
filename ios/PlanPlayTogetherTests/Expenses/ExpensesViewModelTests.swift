@@ -18,6 +18,33 @@ struct ExpensesViewModelTests {
         #expect(!viewModel.hasMore)
     }
 
+    @Test func thePlanListAlsoLoadsTheTotalButOneEventsListDoesNot() async {
+        let repository = MockExpensesRepository()
+        let planList = ExpensesViewModel(context: ExpenseFixtures.context, repository: repository)
+        await planList.load()
+        #expect(planList.spending.value == ExpenseFixtures.spending)
+
+        let eventList = ExpensesViewModel(context: ExpenseFixtures.context, eventId: "ev-dinner", repository: repository)
+        await eventList.load()
+        #expect(repository.calls.spendingLoads == 1)
+        #expect(eventList.spending.value == nil)
+    }
+
+    @Test func aFailedTotalLeavesTheListAndBalancesShown() async {
+        let repository = MockExpensesRepository(onSpending: { () throws(APIError) in throw .transport(.timedOut) })
+        let viewModel = ExpensesViewModel(context: ExpenseFixtures.context, repository: repository)
+
+        await viewModel.load()
+
+        #expect(viewModel.expenses.value != nil)
+        #expect(viewModel.balances.value == ExpenseFixtures.balances)
+        guard case .failed(let problem) = viewModel.spending else {
+            Issue.record("expected the total to fail, got \(viewModel.spending)")
+            return
+        }
+        #expect(problem.canRetry)
+    }
+
     @Test func noExpensesIsAnEmptyList() async {
         let repository = MockExpensesRepository(onPage: { _ throws(APIError) in CursorPage(items: [], nextCursor: nil) })
         let viewModel = ExpensesViewModel(context: ExpenseFixtures.context, repository: repository)

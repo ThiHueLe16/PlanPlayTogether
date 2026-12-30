@@ -17,6 +17,8 @@ final class ExpensesViewModel {
     let eventId: String?
     private(set) var expenses: AsyncState<[ExpenseSummary]> = .idle
     private(set) var balances: AsyncState<Balances> = .idle
+    /// The plan's total spending (plan level only, like the balances).
+    private(set) var spending: AsyncState<PlanSpending> = .idle
     private(set) var nextCursor: String?
     private(set) var isLoadingMore = false
     private(set) var moreProblem: String?
@@ -42,14 +44,15 @@ final class ExpensesViewModel {
 
     var hasMore: Bool { nextCursor != nil }
 
-    /// The first page and the balances (again); pages loaded further down are dropped.
+    /// The first page, the balances and the total (again); pages loaded further down are dropped.
     func load() async {
         generation += 1
         let started = generation
         async let listDone: Void = loadFirstPage(started)
         if eventId == nil {
             async let balancesDone: Void = loadBalances(started)
-            _ = await (listDone, balancesDone)
+            async let spendingDone: Void = loadSpending(started)
+            _ = await (listDone, balancesDone, spendingDone)
         } else {
             await listDone
         }
@@ -139,6 +142,18 @@ final class ExpensesViewModel {
         } catch {
             guard started == generation, balances.value == nil, let presentation = ErrorPresentation(error) else { return }
             balances = .failed(Self.isUnavailable(error) ? Self.unavailable : presentation)
+        }
+    }
+
+    private func loadSpending(_ started: Int) async {
+        if spending.value == nil { spending = .loading }
+        do {
+            let loaded = try await repository.spending(planId: context.planId)
+            guard started == generation else { return }
+            spending = .loaded(loaded)
+        } catch {
+            guard started == generation, spending.value == nil, let presentation = ErrorPresentation(error) else { return }
+            spending = .failed(Self.isUnavailable(error) ? Self.unavailable : presentation)
         }
     }
 

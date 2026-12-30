@@ -72,6 +72,10 @@ proof-of-payment settlements.
 - `common/money/`: `Money`, `CurrencyMinorUnits`, `FxRate` (+`FxRateSource`), `FxSnapshot`, `FxConverter`; `common/error/`: `ErrorCode` (mirrors contract §11), `DomainException`.
 - `expense/domain/`: `SplitCalculator`, `PairwiseBalanceCalculator` → `PairwiseBalances` (`viewFor`, `debtOf`, `hasOpenBalance`), `SettlementStateMachine`, `SettlementCreationPolicy`, `UserIdOrder`.
 - Phase 3 services feed these from SQL aggregates and map `DomainException` to the error envelope; don't re-implement the math elsewhere.
+- "Who paid what": `expense/domain/SpendingCalculator` (fed by `SpendingRepository`, one aggregate, + `PairwiseBalances`,
+  never re-computed) behind `GET /plans/{id}/spending` (contract §8 "Spending response"); per person
+  `share = paidSoFar + stillToPay − toGetBack` (`paidSoFar` < 0 only if an expense was deleted/reduced after a
+  confirmed payment). iOS: total row on `ExpensesView` → `PlanSpendingView`; red/green only in my own section.
 
 ## Phase 3 progress (branch `phase-3-auth-and-api`)
 Details and the full deferred list: `docs/implementation-plan.md` → "Phase 3 status".

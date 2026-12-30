@@ -73,6 +73,33 @@ enum ExpenseFixtures {
             GroupPair(from: maya, to: ben, amount: eur(930)),
         ])
 
+    /// Who paid what, matching `balances`: the dinner and the ramen, plus a €103.00 apartment Maya paid for her and
+    /// me (5150 each; not on the sample page), and a €5.00 payment I made to Maya (confirmed).
+    static let spending = PlanSpending(
+        currency: "EUR", total: eur(21_760),
+        members: [
+            PersonSpending(
+                user: anna, share: eur(8_350), paidForExpenses: eur(9_600), paymentsSent: eur(500),
+                paymentsReceived: eur(0), paidSoFar: eur(10_100), stillToPay: eur(1_450), toGetBack: eur(3_200),
+                owes: [SpendingDebt(person: maya, amount: eur(1_450))],
+                owedBy: [SpendingDebt(person: ben, amount: eur(3_200))]),
+            PersonSpending(
+                user: ben, share: eur(4_130), paidForExpenses: eur(1_860), paymentsSent: eur(0),
+                paymentsReceived: eur(0), paidSoFar: eur(1_860), stillToPay: eur(3_200), toGetBack: eur(930),
+                owes: [SpendingDebt(person: anna, amount: eur(3_200))],
+                owedBy: [SpendingDebt(person: maya, amount: eur(930))]),
+            PersonSpending(
+                user: maya, share: eur(9_280), paidForExpenses: eur(10_300), paymentsSent: eur(0),
+                paymentsReceived: eur(500), paidSoFar: eur(9_800), stillToPay: eur(930), toGetBack: eur(1_450),
+                owes: [SpendingDebt(person: ben, amount: eur(930))],
+                owedBy: [SpendingDebt(person: anna, amount: eur(1_450))]),
+        ])
+
+    /// Someone who is square with everyone (for previews).
+    static let settledPerson = PersonSpending(
+        user: ben, share: eur(4_000), paidForExpenses: eur(2_500), paymentsSent: eur(1_500), paymentsReceived: eur(0),
+        paidSoFar: eur(4_000), stillToPay: eur(0), toGetBack: eur(0), owes: [], owedBy: [])
+
     static let events = [
         ExpenseEventOption(id: "ev-dinner", title: "Seafood dinner", dayDate: CalendarDate(year: 2026, month: 12, day: 18)),
         ExpenseEventOption(id: "ev-tram", title: "Tram 28", dayDate: CalendarDate(year: 2026, month: 12, day: 19)),

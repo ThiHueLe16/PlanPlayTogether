@@ -29,6 +29,10 @@ enum ExpenseEndpoints {
         Endpoint(.get, "/plans/\(planId)/balances")
     }
 
+    static func spending(planId: String) -> Endpoint<PlanSpending> {
+        Endpoint(.get, "/plans/\(planId)/spending")
+    }
+
     /// `nil` (204) when the provider has no rate for the pair.
     static func suggestedRate(from: String, to: String) -> Endpoint<SuggestedRate?> {
         Endpoint(.get, "/fx/suggested-rate", query: [URLQueryItem(name: "from", value: from), URLQueryItem(name: "to", value: to)])

@@ -22,6 +22,8 @@ struct PreviewExpensesRepository: ExpensesRepository {
 
     func balances(planId: String) async throws(APIError) -> Balances { ExpenseFixtures.balances }
 
+    func spending(planId: String) async throws(APIError) -> PlanSpending { ExpenseFixtures.spending }
+
     func members(planId: String) async throws(APIError) -> [PlanMember] { ExpenseFixtures.members }
 
     func eventOptions(planId: String) async throws(APIError) -> [ExpenseEventOption] { ExpenseFixtures.events }

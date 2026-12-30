@@ -334,6 +334,7 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `DELETE /expenses/{expenseId}` | creator, payer or OWNER | – | `204` (soft delete) |
 | `GET /plans/{planId}/balances` | member | – | see below |
 | `GET /plans/{planId}/balances/with/{userId}` | member | – | `{"with": UserSummary, "net": Money, "items": [{"type": "EXPENSE"\|"SETTLEMENT", "id", "title"?, "date", "effect": Money /* signed, my view */}]}` — the audit trail behind one pairwise number, newest first: every non-deleted expense where one paid and the other has a non-zero share, and every CONFIRMED settlement between the two (`title` = its note, `date` = when confirmed); `net` = sum of `effect`. `userId` must be or have been a member (`404 USER_NOT_FOUND`); yourself → `400` (field `userId`) |
+| `GET /plans/{planId}/spending` | member | – | "who paid what": the plan's total and each person's part; see "Spending response" below |
 | `POST /plans/{planId}/settlements` **(idem)** | debtor | `{"toUserId", "amount": Money, "proofMediaId", "note"?}` | `201 Settlement` (`PENDING_CONFIRMATION`) |
 | `GET /plans/{planId}/settlements?status=&cursor=&limit=` | member | – | page of `Settlement`, newest first; `status` = only that status (unknown value → `400 VALIDATION_FAILED`); `limit` 1–100, default 30 (field `limit`) |
 | `POST /settlements/{settlementId}/confirm` **(idem)** | creditor | – | `Settlement` (`CONFIRMED`) |
@@ -407,6 +408,35 @@ Former members: leaving/removal requires a zero balance, and a former member can
 the payer and every participant of a **new** expense must be ACTIVE (`422 PARTICIPANT_NOT_MEMBER`), and an expense
 that involves a former member can no longer change amount, payer, split or participants (`409 EXPENSE_HAS_FORMER_MEMBER`;
 title, event link and receipt stay editable). Deleting such an expense is blocked the same way.
+
+### Spending response
+```jsonc
+{
+  "currency": "EUR",
+  "total": { "amountMinor": 1300, "currency": "EUR" },   // what was paid for the plan's non-deleted expenses
+  "members": [                                            // ordered by user id (canonical order)
+    {
+      "user": UserSummary,                                // former members carry "isFormerMember": true
+      "share":            Money,   // their part: sum of their split rows
+      "paidForExpenses":  Money,   // what they paid for expenses
+      "paymentsSent":     Money,   // CONFIRMED settlements they paid to others
+      "paymentsReceived": Money,   // CONFIRMED settlements others paid to them
+      "paidSoFar":        Money,   // paidForExpenses + paymentsSent − paymentsReceived
+      "stillToPay":       Money,   // sum of `owes`
+      "toGetBack":        Money,   // sum of `owedBy`
+      "owes":   [ { "person": UserSummary, "amount": Money } ],   // whom they still have to pay (strict pairwise)
+      "owedBy": [ { "person": UserSummary, "amount": Money } ]    // who still has to pay them
+    }
+  ]
+}
+```
+Every person adds up: `share = paidSoFar + stillToPay − toGetBack`. All amounts are in the plan currency, from the
+stored converted amounts only, and ≥ 0 — except `paidSoFar`, which is negative when someone was paid back more than
+they paid for the expenses that still exist (an expense deleted or reduced after a confirmed payment; they then owe
+that money back, in `owes`). `members` = every ACTIVE member (at 0 if they took part in nothing), plus
+anyone else with a share, an expense, a confirmed settlement or an open balance in the plan. `total` never counts
+settlements (they only move money back between people). `owes` / `owedBy` are the same pairs as `groupPairs`,
+ordered by debtor, then creditor. Errors: `403 NOT_PLAN_MEMBER`, `404 PLAN_NOT_FOUND`.
 
 ### Suggested rate
 - `from`/`to`: upper-case codes on the currency allowlist, and different (`400`, field `from` / `to`; same currency needs no rate).

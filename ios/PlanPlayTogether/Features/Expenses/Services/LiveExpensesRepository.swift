@@ -25,6 +25,10 @@ struct LiveExpensesRepository: ExpensesRepository {
         try await api.send(ExpenseEndpoints.balances(planId: planId))
     }
 
+    func spending(planId: String) async throws(APIError) -> PlanSpending {
+        try await api.send(ExpenseEndpoints.spending(planId: planId))
+    }
+
     func members(planId: String) async throws(APIError) -> [PlanMember] {
         try await api.send(PlanScopeEndpoints.members(planId: planId))
     }

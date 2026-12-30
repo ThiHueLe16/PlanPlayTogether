@@ -206,6 +206,27 @@ final class PlanNavigationUITests: XCTestCase {
 
     // MARK: Settings
 
+    func testTheTotalOpensWhoPaidWhat() {
+        launch()
+        openPlan()
+        tapText("Expenses")
+        expectScreen("Expenses")
+
+        let total = app.buttons["open-spending"]
+        XCTAssertTrue(total.waitForExistence(timeout: 5), "the plan's total is on the expenses list")
+        total.tap()
+        expectScreen("Who paid what")
+        XCTAssertTrue(app.descendants(matching: .any)["spending-total"].waitForExistence(timeout: 5))
+        let annaId = "0193a000-0000-7000-8000-00000000000a"
+        XCTAssertTrue(app.descendants(matching: .any)["spending-person-\(annaId)"].waitForExistence(timeout: 5),
+                      "the first person's part is on screen")
+        // Rows below the fold are only built once scrolled to.
+        let maya = app.descendants(matching: .any)["spending-person-\(mayaId)"]
+        for _ in 0..<4 where !maya.exists { app.swipeUp() }
+        XCTAssertTrue(maya.waitForExistence(timeout: 5), "every member has their own part")
+        goBack(to: "Expenses")
+    }
+
     func testSettingsAndDeletePlanOpen() {
         launch()
         openPlan()
