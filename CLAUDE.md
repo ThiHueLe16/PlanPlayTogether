@@ -45,8 +45,8 @@ proof-of-payment settlements.
   must then point at the Render URL too (it still has the placeholder `https://api.ppt.app`).
 
 ## Hosting (Render free + Neon + Backblaze B2 + Brevo, since 2026-12-31)
-- **Where:** Render Web Service `planplaytogether-api` (Docker, Root Directory `backend`, branch
-  `feature/render-deploy`, region Frankfurt, Free: 512 MB / 0.1 CPU, auto-deploy on push) →
+- **Where:** Render Web Service `planplaytogether-api` (Docker, Root Directory `backend`, branch **`main`** —
+  merging into `main` deploys; feature branches don't touch the live server, region Frankfurt, Free: 512 MB / 0.1 CPU, auto-deploy on push) →
   `https://planplaytogether-api.onrender.com`. Health Check Path **`/actuator/health/liveness`** (Render's default
   `/healthz` answers 401 → the deploy "Timed Out"; plain `/actuator/health` also checks the mail server). Database:
   Neon (AWS Frankfurt), **direct** connection (no `-pooler`: the app sets a session `statement_timeout` and Flyway
@@ -76,10 +76,12 @@ proof-of-payment settlements.
   `SPRING_AUTOCONFIGURE_EXCLUDE` line). A paid Render instance also stops the 15-min sleep (drop the ping) and allows
   SMTP 587. Measure before guessing: run the jar on `eclipse-temurin:21-jdk` with `-XX:NativeMemoryTracking=summary`,
   then `jcmd 1 VM.native_memory summary` and `jcmd 1 GC.heap_info` after `jcmd 1 GC.run`.
-- Known gaps: cold start ~2 min after a sleep or deploy (the app shows "Can't reach the server" → Try again); scheduled
-  jobs only run while it is awake; B2 photo upload/delete still to be checked by the user in the app.
+- Checked live by the user (2026-12-31): sign-in email via Brevo, plans, photo upload and delete via B2. After the
+  memory fix the start takes ~90 s on Render.
+- Known gaps: cold start ~1.5–2 min after a sleep or deploy (the app shows "Can't reach the server" → Try again);
+  scheduled jobs only run while it is awake.
 
-## Where things are (as of 2026-12-30)
+## Where things are (as of 2026-12-31)
 - **GitHub:** public repo https://github.com/ThiHueLe16/PlanPlayTogether (remote `origin`, HTTPS, logged in with
   `gh` as ThiHueLe16). **`main` is current**: Phases 1–4 and every approved feature are merged into it; the older
   branches (`phase-*`, `feature/plan-expense-total`, `feature/plans-sort-filter`) are fully contained in `main`.
