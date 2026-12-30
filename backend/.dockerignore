@@ -1,0 +1,10 @@
+# Only the Gradle wrapper, the build scripts and src/main are needed to build the image.
+build/
+bin/
+out/
+.gradle/
+.jqwik-database
+src/test/
+*.log
+.env
+.env.*
