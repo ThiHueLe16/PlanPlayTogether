@@ -73,9 +73,11 @@ struct PlanDetailView: View {
             }
 
             Section {
-                LabeledContent(BalanceTone(plan.myNetBalance).caption) {
-                    if !plan.myNetBalance.isZero {
-                        MoneyText(plan.myNetBalance, style: .balance).bold()
+                if plan.summary.showsBalance {
+                    LabeledContent(BalanceTone(plan.myNetBalance).caption) {
+                        if !plan.myNetBalance.isZero {
+                            MoneyText(plan.myNetBalance, style: .balance).bold()
+                        }
                     }
                 }
                 if sections.itinerary != nil {

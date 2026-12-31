@@ -44,6 +44,10 @@ final class ExpensesViewModel {
 
     var hasMore: Bool { nextCursor != nil }
 
+    /// Nobody else is in the plan: the balances list every other active member, even at 0 (contract §8; guests,
+    /// once they exist, will be listed too). Then there is nothing to balance, and the screen shows only what was spent. Unknown until loaded.
+    var isSolo: Bool { balances.value?.me.members.isEmpty == true }
+
     /// The first page, the balances and the total (again); pages loaded further down are dropped.
     func load() async {
         generation += 1

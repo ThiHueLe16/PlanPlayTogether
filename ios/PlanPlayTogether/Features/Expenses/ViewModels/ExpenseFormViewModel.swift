@@ -73,6 +73,16 @@ final class ExpenseFormViewModel {
     /// Someone in it has left the plan: only the title, event and receipt may change (contract §8).
     var isMoneyLocked: Bool { expense?.involvesFormerMember ?? false }
 
+    /// I'm the only one in the plan and in this expense (no other member, guest or former member): the form hides
+    /// "Paid by" and "Shared by", since I paid it and it is all mine (the draft already says so). Unknown until the
+    /// members and my id are loaded.
+    var isSolo: Bool {
+        guard let members = members.value, members.count == 1, let myId else { return false }
+        // EXACT keeps its section: an old expense's amount could no longer match the total with nothing to fix it.
+        return members[0].id == myId && draft.paidBy == myId && draft.participants == [myId]
+            && draft.splitType != .exact
+    }
+
     var convertedTotal: Money? { draft.convertedTotal(planCurrency: planCurrency, locale: locale) }
     var preview: [String: Int64]? { draft.preview(planCurrency: planCurrency, locale: locale) }
     var exactSum: Int64? { draft.exactSum(planCurrency: planCurrency, locale: locale) }

@@ -24,6 +24,13 @@ enum PlanFixtures {
         startDate: CalendarDate("2026-12-20")!, endDate: CalendarDate("2026-12-20")!, currency: "EUR", coverUrl: nil,
         memberAvatars: [anna], memberCount: 1, unread: .zero, myNetBalance: .zero("EUR"))
 
+    /// Only Anna: the sample data's plan for solo mode (its expenses in `ExpenseFixtures.soloPlanId`).
+    static let hikeDetail = PlanDetail(
+        id: hike.id, title: hike.title, destination: hike.destination, description: nil,
+        startDate: hike.startDate, endDate: hike.endDate, currency: "EUR", coverUrl: nil,
+        memberAvatars: hike.memberAvatars, memberCount: 1, unread: .zero, myNetBalance: .zero("EUR"),
+        days: [hike.startDate], myRole: .owner, createdBy: anna, version: 1)
+
     static let lisbonDetail = PlanDetail(
         id: lisbon.id, title: lisbon.title, destination: lisbon.destination,
         description: "Pastéis, trams and a day in Sintra.", startDate: lisbon.startDate, endDate: lisbon.endDate,
@@ -31,6 +38,10 @@ enum PlanFixtures {
         myNetBalance: lisbon.myNetBalance,
         days: [CalendarDate("2026-12-12")!, CalendarDate("2026-12-13")!, CalendarDate("2026-12-14")!],
         myRole: .owner, createdBy: anna, version: 3)
+
+    /// The hike's only member.
+    static let hikeMembers = [PlanMember(
+        user: anna, role: .owner, status: .active, joinedAt: Date(timeIntervalSince1970: 1_790_000_000), leftAt: nil)]
 
     static let members: [PlanMember] = [
         PlanMember(user: anna, role: .owner, status: .active, joinedAt: Date(timeIntervalSince1970: 1_790_000_000), leftAt: nil),

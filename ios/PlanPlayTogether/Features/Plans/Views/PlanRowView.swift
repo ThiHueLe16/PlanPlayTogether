@@ -25,12 +25,14 @@ struct PlanRowView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text(BalanceTone(plan.myNetBalance).caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if !plan.myNetBalance.isZero {
-                    MoneyText(plan.myNetBalance, style: .balance)
-                        .font(.subheadline.bold())
+                if plan.showsBalance {
+                    Text(BalanceTone(plan.myNetBalance).caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if !plan.myNetBalance.isZero {
+                        MoneyText(plan.myNetBalance, style: .balance)
+                            .font(.subheadline.bold())
+                    }
                 }
                 UnreadBadge(count: plan.unread.total, kind: .news)
                     .padding(.top, 4)

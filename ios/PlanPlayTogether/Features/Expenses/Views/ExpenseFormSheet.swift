@@ -30,8 +30,12 @@ struct ExpenseFormSheet: View {
                     if viewModel.needsRate {
                         rateSection
                     }
-                    paidBySection
-                    splitSection
+                    if viewModel.isSolo {
+                        soloSection
+                    } else {
+                        paidBySection
+                        splitSection
+                    }
                     eventSection
                     receiptSection
                 }
@@ -194,6 +198,19 @@ struct ExpenseFormSheet: View {
         .disabled(viewModel.isMoneyLocked)
     }
 
+    /// Only me in the plan: no payer or split to pick. The server's problems with them still show here.
+    private var soloSection: some View {
+        Section {
+            Label("Paid by you, all yours", systemImage: "person")
+                .accessibilityIdentifier("expense-solo")
+            problemText(.paidBy)
+            problemText(.participants)
+            problemText(.split)
+        } footer: {
+            Text("You're the only one in this plan. Add people to split costs with them.")
+        }
+    }
+
     private var splitSection: some View {
         Section {
             Picker("Split", selection: splitTypeBinding) {
@@ -330,4 +347,9 @@ struct ExpenseFormSheet: View {
     ExpenseFormSheet(viewModel: ExpenseFormViewModel(
         mode: .edit(ExpenseFixtures.ramenDetail), context: ExpenseFixtures.context, services: .preview,
         onSaved: { _ in }))
+}
+
+#Preview("Alone in the plan") {
+    ExpenseFormSheet(viewModel: ExpenseFormViewModel(
+        mode: .create(eventId: nil), context: ExpenseFixtures.soloContext, services: .preview, onSaved: { _ in }))
 }
