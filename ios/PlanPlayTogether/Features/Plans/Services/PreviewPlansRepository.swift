@@ -24,6 +24,7 @@ final class PreviewPlansRepository: PlansRepository {
     }
 
     func plan(id: String) async throws(APIError) -> PlanDetail {
+        if id == PlanFixtures.hikeDetail.id { return PlanFixtures.hikeDetail }
         let plan = PlanFixtures.lisbonDetail
         var unread = plan.unread
         for section in seen.withLock({ $0 }) {
@@ -37,6 +38,6 @@ final class PreviewPlansRepository: PlansRepository {
     }
 
     func members(planId: String) async throws(APIError) -> [PlanMember] {
-        PlanFixtures.members
+        planId == PlanFixtures.hikeDetail.id ? PlanFixtures.hikeMembers : PlanFixtures.members
     }
 }

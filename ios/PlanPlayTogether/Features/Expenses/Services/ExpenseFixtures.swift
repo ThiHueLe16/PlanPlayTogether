@@ -95,6 +95,33 @@ enum ExpenseFixtures {
                 owedBy: [SpendingDebt(person: anna, amount: eur(1_450))]),
         ])
 
+    /// The sample data's one-person plan ("Sunday hike" in the plans' sample data): only Anna, so solo mode.
+    static let soloPlanId = "p-hike"
+    static let soloContext = PlanContext(
+        planId: soloPlanId, title: "Sunday hike", currency: "EUR", startDate: CalendarDate("2026-12-20")!,
+        endDate: CalendarDate("2026-12-20")!, days: [CalendarDate("2026-12-20")!], myRole: .owner)
+    /// Me in the sample data (`PreviewCurrentUserProvider`'s id), so the form knows it is alone.
+    static let soloMe = UserSummary(id: PreviewCurrentUserProvider().id, handle: "anna_s", displayName: "Anna Schmidt")
+    static let soloMembers = [PlanMember(
+        user: soloMe, role: .owner, status: .active, joinedAt: Date(timeIntervalSince1970: 1_790_000_000), leftAt: nil)]
+    /// €24.00 snacks, paid by me for me (what the solo plan's sample data answers a save with).
+    static let soloDetail = ExpenseDetail(
+        summary: ExpenseSummary(
+            id: "e-snacks", title: "Snacks", paidBy: soloMe, amount: eur(2_400), original: eur(2_400), fx: identityFx,
+            eventId: nil, eventTitle: nil, participantCount: 1, myShare: eur(2_400),
+            createdAt: Date(timeIntervalSince1970: 1_797_600_000), version: 0),
+        splitType: .equal, splits: [ExpenseSplit(user: soloMe, share: eur(2_400), sharesWeight: nil)],
+        receiptMediaId: nil, receiptUrl: nil, createdBy: soloMe)
+    static let soloBalances = Balances(
+        currency: "EUR",
+        me: MyBalance(net: eur(0), totalOwedToMe: eur(0), totalIOwe: eur(0), members: []),
+        groupPairs: [])
+    static let soloSpending = PlanSpending(
+        currency: "EUR", total: eur(0),
+        members: [PersonSpending(
+            user: soloMe, share: eur(0), paidForExpenses: eur(0), paymentsSent: eur(0), paymentsReceived: eur(0),
+            paidSoFar: eur(0), stillToPay: eur(0), toGetBack: eur(0), owes: [], owedBy: [])])
+
     /// Someone who is square with everyone (for previews).
     static let settledPerson = PersonSpending(
         user: ben, share: eur(4_000), paidForExpenses: eur(2_500), paymentsSent: eur(1_500), paymentsReceived: eur(0),

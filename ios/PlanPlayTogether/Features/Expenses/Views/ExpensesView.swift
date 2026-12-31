@@ -83,7 +83,11 @@ struct ExpensesView: View {
             if viewModel.eventId == nil {
                 Section {
                     spendingRow
-                    balancesRow
+                    if viewModel.isSolo {
+                        soloRow
+                    } else {
+                        balancesRow
+                    }
                 }
             }
             Section {
@@ -91,9 +95,7 @@ struct ExpensesView: View {
                     ContentUnavailableView {
                         Label("No expenses yet", systemImage: "banknote")
                     } description: {
-                        Text(viewModel.eventId == nil
-                            ? "Add what someone paid, and pick who shares it. Balances update by themselves."
-                            : "Add what someone paid at this event, and pick who shares it.")
+                        Text(emptyText)
                     } actions: {
                         Button("Add expense") { isAdding = true }
                             .buttonStyle(.borderedProminent)
@@ -112,6 +114,22 @@ struct ExpensesView: View {
             }
         }
         .refreshable { await viewModel.load() }
+    }
+
+    private var emptyText: String {
+        if viewModel.eventId != nil {
+            return String(localized: "Add what someone paid at this event, and pick who shares it.")
+        }
+        return viewModel.isSolo
+            ? String(localized: "Add what you spent to keep track of it. Once others join, you can split costs with them.")
+            : String(localized: "Add what someone paid, and pick who shares it. Balances update by themselves.")
+    }
+
+    /// Alone in the plan: nobody to owe or be owed, so no balances, just a hint.
+    private var soloRow: some View {
+        Label("Just you so far. Add people to the plan to split costs.", systemImage: "person")
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("expenses-solo")
     }
 
     @ViewBuilder
@@ -200,6 +218,14 @@ struct ExpensesView: View {
             viewModel: ExpensesViewModel(
                 context: ExpenseFixtures.context,
                 repository: PreviewExpensesRepository(page: CursorPage(items: [], nextCursor: nil))),
+            services: .preview)
+    }
+}
+
+#Preview("Alone in the plan") {
+    NavigationStack {
+        ExpensesView(
+            viewModel: ExpensesViewModel(context: ExpenseFixtures.soloContext, repository: PreviewExpensesRepository()),
             services: .preview)
     }
 }

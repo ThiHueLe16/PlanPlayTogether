@@ -87,15 +87,38 @@ proof-of-payment settlements.
   branches (`phase-*`, `feature/plan-expense-total`, `feature/plans-sort-filter`) are fully contained in `main`.
 - Last features done (approved, merged): plan total spending / "who paid what"; plan list sort (Smart / oldest /
   newest) and status filters (All / Ongoing / Upcoming / Past); `README.md` with screenshots from sample data
-  (`docs/screenshots/`).
+  (`docs/screenshots/`); **solo mode** (iOS only, 2026-12-31): alone in a plan, no balance on the plan row/detail
+  (`PlanSummary.showsBalance`), Expenses shows "Just you so far" instead of Balances (`ExpensesViewModel.isSolo` =
+  `balances.me.members` empty), the form shows "Paid by you, all yours" instead of Paid by/Split
+  (`ExpenseFormViewModel.isSolo`; not for EXACT splits). Sample data: "Sunday hike" (`p-hike`) is the solo plan, and
+  `PreviewExpensesRepository` keeps added/edited/deleted expenses in memory (plans/events in sample data still don't).
+  Sample data signs in as `PreviewCurrentUserProvider().id` = `u-anna` (not `ExpenseFixtures.anna`'s UUID).
 - GitHub push protection once flagged the **fake** Twilio SID in `TwilioSmsSenderTest` (the user allowed it as
   "used in tests"). Never put a real secret in the repo — it is public.
 - Hosting: Render free + Neon + Backblaze B2 + Brevo (see "Hosting"). Considered before: Oracle Cloud Always Free
   (more power, more setup) — the fallback if the free Render instance is too small or too slow.
 
 ## What's left (pick up here)
-0. **New small features from the user, one at a time**, with the feature workflow under "Workflow" below. Ask the
-   user what the next one is.
+0. **Guest members — approved plan, in progress (Feature A solo mode done; next B, then C), same workflow each.**
+   - **B, guests:** a guest = `users` row with `kind = 'GUEST'` (no email/phone, can't sign in) + an ACTIVE
+     `plan_members` row, so expense/split/balance/spending code stays unchanged. V14 (additive): `users.kind`
+     (`REGULAR`|`GUEST`, default REGULAR), `users_has_identifier` check only for REGULAR, guests need a display name,
+     `merged_into`. API (contract §6): `POST /plans/{id}/guests {displayName}` → 201 member;
+     `PATCH`/`DELETE /plans/{id}/guests/{guestId}` (delete → `409 GUEST_IN_USE` if in any expense); `UserSummary`
+     gets `"isGuest": true` only for guests; settling with a guest → `422 GUEST_CANNOT_SETTLE`; a guest as new owner →
+     422. User module exports `UserAccounts.createGuest(name)`; plan module owns guest membership. Decisions: any
+     member adds; only the guest's creator or the owner renames/removes; `memberCount` includes guests (solo only
+     when truly alone); guests can be "going" to events; settle up with a guest disabled ("Anna hasn't joined yet.
+     Invite her to settle up"); leaving while owing a guest is accepted as-is. iOS: members screen "Add guest"
+     sheet, "Guest" badge, rename, remove with a confirmation stating the impact.
+   - **C, claim:** `POST /plans/{id}/guests/{guestId}/claim {memberId}` by the owner or the guest's creator; one
+     transaction: lock plan, re-point `expenses.paid_by` (cascades to `expense_splits.paid_by`),
+     `expense_splits.user_id`, `event_attendees` via extension points the plan module declares (like
+     `PlanBalances`); bump affected expense versions; guest membership → REMOVED + `merged_into`;
+     `GuestClaimedEvent` → chat SYSTEM line. Block (return the conflicting expenses) if guest and member share an
+     expense. Hide claimed guests from "former members". iOS: "This is…" → pick a member → confirm.
+   - Tests: Testcontainers ITs incl. non-member 403, all split types, totals preserved on claim, stale-edit 409,
+     permissions. After C: ask the user for the next feature.
 1. Polish (backend): session lifetime cap, thumbnails, the `upload/` bucket lifecycle rule.
 2. iOS follow-ups: chat image cache, unsent messages kept when the chat closes, link detection; the push gaps listed
    under step 3 below; Universal Links (`https://ppt.app/auth/verify`, needs a domain + Apple account).

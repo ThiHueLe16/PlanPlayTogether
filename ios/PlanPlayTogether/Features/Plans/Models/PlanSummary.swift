@@ -17,4 +17,7 @@ struct PlanSummary: Decodable, Hashable, Sendable, Identifiable {
     let unread: PlanUnread
     /// Signed, in the plan currency: + owed to me, − I owe.
     let myNetBalance: Money
+
+    /// Where I stand only means something with someone else in the plan (guests count): alone, nothing is shown.
+    var showsBalance: Bool { memberCount > 1 || !myNetBalance.isZero }
 }

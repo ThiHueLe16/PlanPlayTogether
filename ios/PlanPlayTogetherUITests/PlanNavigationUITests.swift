@@ -271,6 +271,42 @@ final class PlanNavigationUITests: XCTestCase {
         goBack(to: "Lisbon long weekend")
     }
 
+    // MARK: Solo mode
+
+    func testAPlanWithOnlyMeShowsSpendingWithoutBalances() {
+        launch()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Sunday hike")).firstMatch
+        for _ in 0..<4 where !row.exists { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(row.label.contains("Settled"), "alone, the row shows no balance: \(row.label)")
+
+        row.tap()
+        expectScreen("Sunday hike")
+        XCTAssertTrue(app.staticTexts["Expenses"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Settled"].exists, "no balance on the plan screen")
+
+        tapText("Expenses")
+        expectScreen("Expenses")
+        XCTAssertTrue(app.descendants(matching: .any)["expenses-solo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-spending"].exists, "the total stays")
+        XCTAssertFalse(app.buttons["open-balances"].exists)
+
+        app.navigationBars["Expenses"].buttons["Add expense"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["expense-solo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Paid by"].exists)
+        XCTAssertFalse(app.staticTexts["Shared by"].exists)
+
+        let title = app.textFields["What for, e.g. Dinner at Ramiro"]
+        title.tap()
+        title.typeText("Snacks")
+        let amount = app.textFields["Amount"]
+        amount.tap()
+        amount.typeText("24")
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Snacks"].waitForExistence(timeout: 5), "the new expense is on the list")
+        XCTAssertTrue(app.buttons["open-spending"].label.contains("24"), app.buttons["open-spending"].label)
+    }
+
     // MARK: Steps
 
     private func openPlan() {
