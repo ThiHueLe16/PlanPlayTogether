@@ -99,8 +99,22 @@ proof-of-payment settlements.
   (more power, more setup) — the fallback if the free Render instance is too small or too slow.
 
 ## What's left (pick up here)
-0. **Guest members — approved plan, in progress (Feature A solo mode done; next B, then C), same workflow each.**
-   - **B, guests:** a guest = `users` row with `kind = 'GUEST'` (no email/phone, can't sign in) + an ACTIVE
+0. **Guest members — A (solo mode) and B (guests) done and merged; next C (claim), same workflow.**
+   - **B as built (2027-01-01):** a guest = membership with `plan_members.added_by` set (plan module knows guests
+     from its own table; `PlanMembershipQuery.isGuest`) + a `users` row `kind = 'GUEST'` (`UserSummary.isGuest`,
+     sent only for guests). `GuestService`/`GuestController`; extension points `GuestExpenseUsage` (expense,
+     `ExpenseGuestUsage`) and `GuestAttendance` (itinerary, drops "going" on removal); `GuestAddedEvent` (chat line
+     "X added Y as a guest", refId = the adder, + push) and `GuestRenamedEvent` (signal only); removal publishes
+     `MembershipEndedEvent(removed=true)`. Leave counts only members with accounts (owner + only guests → plan
+     soft-deleted, user's choice); remove/transfer of a guest via the member endpoints → 400 field errors (not 422).
+     Max 50 active guests. Plan purge deletes the plan's guest users (`UserAccounts.deleteOrphanGuests`). iOS: "Add
+     guest" in plan settings **and** under the members list on the plan screen (`PlanDetailViewModel.addGuest`,
+     shared `GuestNameSheet` + `GuestNameProblem`), "Guest" badge, swipe rename/remove (`canManage`: owner or
+     `addedBy == me`, needs `PlanScreenRepositories.currentUser`), settle-up blocker. Known gaps: no
+     `Idempotency-Key` on `POST /guests` (a retried timeout can add a duplicate); the removal chat line counts as
+     unread for whoever removed; "Invite them to settle up" only becomes true with C; old app versions don't know
+     guests.
+   - **B, approved design:** a guest = `users` row with `kind = 'GUEST'` (no email/phone, can't sign in) + an ACTIVE
      `plan_members` row, so expense/split/balance/spending code stays unchanged. V14 (additive): `users.kind`
      (`REGULAR`|`GUEST`, default REGULAR), `users_has_identifier` check only for REGULAR, guests need a display name,
      `merged_into`. API (contract §6): `POST /plans/{id}/guests {displayName}` → 201 member;

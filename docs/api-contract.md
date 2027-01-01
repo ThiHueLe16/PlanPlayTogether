@@ -41,6 +41,8 @@ Validation errors use `details.fieldErrors: [{"field": "title", "message": "must
 
 // UserSummary — embedded wherever a person is shown
 { "id": "…", "handle": "anna_s", "displayName": "Anna Schmidt", "avatarUrl": "https://…", "isFormerMember": false }
+// A guest (§6 "Guests"): only a name, and "isGuest": true (the field is sent only for guests)
+{ "id": "…", "displayName": "Anna", "isFormerMember": false, "isGuest": true }
 
 // UserProfile — the signed-in user
 { "id": "…", "handle": "anna_s", "displayName": "Anna Schmidt", "avatarUrl": "https://…",
@@ -183,16 +185,24 @@ Flow: request upload → client `PUT`s the bytes to `uploadUrl` (valid 10 min) w
 | `DELETE /plans/{planId}` | OWNER | `{"confirmTitle": "Munich Weekend"}` | `200 {"deletedAt", "purgeAfter"}`; title mismatch → `422 CONFIRMATION_MISMATCH` |
 | `GET /plans/deleted` | me | – | `[{"id", "title", "deletedAt", "purgeAfter"}]` — deleted plans I can restore (`deleted_by` = me) |
 | `POST /plans/{planId}/restore` | the user who deleted it (`deleted_by`), even if their membership is no longer ACTIVE | – | `PlanDetail`; the restorer becomes ACTIVE OWNER again (any previous owner becomes MEMBER). After purge → `410 PLAN_PURGED` |
-| `GET /plans/{planId}/members?includeFormer=false` | member | – | `[{"user": UserSummary, "role", "status": "ACTIVE"\|"LEFT"\|"REMOVED", "joinedAt", "leftAt"?}]` |
-| `POST /plans/{planId}/leave` | member | – | `204`. Non-zero balance, or a settlement with someone still `PENDING_CONFIRMATION` → `409 MEMBER_HAS_OPEN_BALANCE` (`details.balances: [{"with": UserSummary, "net": Money, "pendingSettlementId"?}]`; `net` may be 0 when only a settlement is pending); OWNER with other active members → `409 OWNER_MUST_TRANSFER`. Last active member leaving soft-deletes the plan |
-| `DELETE /plans/{planId}/members/{userId}` | OWNER | – | `204`; same balance rule |
-| `POST /plans/{planId}/transfer-ownership` | OWNER | `{"newOwnerId"}` | `204` (old owner becomes MEMBER) |
+| `GET /plans/{planId}/members?includeFormer=false` | member | – | `[{"user": UserSummary, "role", "status": "ACTIVE"\|"LEFT"\|"REMOVED", "joinedAt", "leftAt"?, "addedBy"?}]` — `addedBy` (a user id) only for guests; removed guests are never listed |
+| `POST /plans/{planId}/leave` | member | – | `204`. Non-zero balance, or a settlement with someone still `PENDING_CONFIRMATION` → `409 MEMBER_HAS_OPEN_BALANCE` (`details.balances: [{"with": UserSummary, "net": Money, "pendingSettlementId"?}]`; `net` may be 0 when only a settlement is pending); OWNER with other active members → `409 OWNER_MUST_TRANSFER` (guests don't count). Last active member leaving soft-deletes the plan — guests don't count here either, so with only guests left the plan is soft-deleted (they come back with a restore) |
+| `DELETE /plans/{planId}/members/{userId}` | OWNER | – | `204`; same balance rule. A guest → `400 VALIDATION_FAILED` on field `userId` (use `DELETE …/guests/{guestId}`) |
+| `POST /plans/{planId}/transfer-ownership` | OWNER | `{"newOwnerId"}` | `204` (old owner becomes MEMBER). A guest → `400 VALIDATION_FAILED` on field `newOwnerId` |
+| `POST /plans/{planId}/guests` | member | `{"displayName": "Anna"}` | `201` the new member entry (as in the list above, with `addedBy` = me). At most 50 active guests per plan (`400 VALIDATION_FAILED` on field `displayName`) |
+| `PATCH /plans/{planId}/guests/{guestId}` | who added the guest, or OWNER | `{"displayName"}` | `200` the member entry; anyone else → `403 FORBIDDEN`; not a guest of this plan → `404 USER_NOT_FOUND` |
+| `DELETE /plans/{planId}/guests/{guestId}` | who added the guest, or OWNER | – | `204`; the guest also stops "going" to every event. In any non-deleted expense (payer or participant) → `409 GUEST_IN_USE` with `details.expenseCount` |
 | `POST /plans/{planId}/invites` | member | `{"expiresInHours": 72, "maxUses"?}` (1–720 h) | `201 {"inviteId", "url": "https://ppt.app/i/<token>", "joinCode": "K7Q2M9XD", "expiresAt", "maxUses"?}` |
 | `GET /plans/{planId}/invites` | member | – | usable invites (not revoked, expired or used up), no tokens: `[{"inviteId", "joinCode", "expiresAt", "useCount", "maxUses"?}]` |
 | `DELETE /plans/{planId}/invites/{inviteId}` | member who created it, or OWNER | – | `204` |
 | `GET /invites/{tokenOrCode}` | any signed-in user | – | `{"planId", "planTitle", "destination", "startDate", "endDate", "coverUrl"?, "inviter"?: UserSummary /* incl. avatarUrl, also for non-members; omitted only if the inviter's account no longer exists */, "memberCount", "alreadyMember": false}`; `410 INVITE_EXPIRED` / `INVITE_REVOKED` |
 | `POST /invites/{tokenOrCode}/accept` | any signed-in user | – | `PlanDetail` (idempotent: already a member → same result). A member who **LEFT** is reactivated by any valid invite. A member who was **REMOVED** can rejoin only through an invite created **after** their removal, else `403 INVITE_NOT_VALID_FOR_USER` |
 
+- **Guests.** A person in the plan without an account yet, known only by a `displayName` (1–60, same text rules as
+  §4). A guest is an ACTIVE member like everyone else: they count in `memberCount`, can pay or share expenses, appear
+  in balances and "who paid what", and can be marked as going to events. They can never sign in, own the plan or
+  settle up (§8). Adding one posts a SYSTEM chat line ("Ben added Anna as a guest") and a push to the others.
+  `GET /users/{guestId}` also carries `"isGuest": true`. When the plan is purged, its guests are deleted with it.
 - **Plan fields.** `title` 1–100, `destination` ≤ 120 (single line), `description` ≤ 2000 (may contain `\n`); all
   trimmed, lengths in Unicode code points, control/format characters refused (same text rules as §4). `destination` and
   `description` sent as `null` or blank are cleared; `title`, `startDate`, `endDate`, `currency` cannot be cleared.
@@ -469,7 +479,8 @@ ordered by debtor, then creditor. Errors: `403 NOT_PLAN_MEMBER`, `404 PLAN_NOT_F
 ```
 Rules:
 - The caller is always the debtor (`from`); `toUserId` is the creditor and must be another ACTIVE member (yourself → `400`,
-  field `toUserId`; not an active member → `422 PARTICIPANT_NOT_MEMBER` with `details.userIds`).
+  field `toUserId`; not an active member → `422 PARTICIPANT_NOT_MEMBER` with `details.userIds`; a guest (§6) →
+  `422 GUEST_CANNOT_SETTLE` with `details.userIds` — a guest can't confirm a payment until they have an account).
 - amount ≤ current pairwise debt from → to (`422 SETTLEMENT_EXCEEDS_BALANCE` with `details.owedMinor`, `details.requestedMinor`;
   a caller who owes the recipient nothing gets this too, with `owedMinor: 0`); `amount.amountMinor` ≥ 1;
   `amount.currency` on the allowlist (field `amount.currency`) and = plan currency (`422 CURRENCY_MISMATCH`).
@@ -573,6 +584,7 @@ The broker runs in-process (one backend node); scaling out needs a STOMP broker 
 | 409 | `VERSION_CONFLICT` | Stale `version`; `details.currentVersion` |
 | 409 | `MEMBER_HAS_OPEN_BALANCE` | Leave/remove with a non-zero balance or a pending settlement |
 | 409 | `OWNER_MUST_TRANSFER` | Owner leaving while others remain |
+| 409 | `GUEST_IN_USE` | Removing a guest who is in expenses |
 | 409 | `INVALID_SETTLEMENT_TRANSITION` | e.g. confirming a cancelled settlement |
 | 409 | `SETTLEMENT_ALREADY_PENDING` | A pending settlement already exists for this pair (either direction) |
 | 409 | `PLAN_CURRENCY_LOCKED` | Changing plan currency after expenses/settlements exist |
@@ -586,6 +598,7 @@ The broker runs in-process (one backend node); scaling out needs a STOMP broker 
 | 422 | `SETTLEMENT_EXCEEDS_BALANCE` | Paying more than owed |
 | 422 | `MEDIA_NOT_READY` | Upload not completed |
 | 422 | `EVENT_OUTSIDE_PLAN_DATES` | Event day outside plan dates |
+| 422 | `GUEST_CANNOT_SETTLE` | Settling up with a guest (no account yet) |
 | 429 | `OTP_TOO_MANY_ATTEMPTS`, `RATE_LIMITED` | `Retry-After` header set |
 | 500 | `INTERNAL_ERROR` | Unexpected; `traceId` for support |
 | 503 | `SMS_UNAVAILABLE` | The SMS provider could not be reached or failed, or the hourly SMS budget is used up (`otp/request`); `Retry-After` set; offer email |

@@ -44,6 +44,14 @@ class PlanPurgeIT extends ApiTestSupport {
         join(owner, planId, member);
         createInvite(owner, planId, null);
         fillWithContent(planId, owner.id(), member.id());
+        postAs(owner, "/api/v1/plans/" + planId + "/guests", "{\"displayName\":\"Kept\"}")
+                .andExpect(status().isCreated());
+        String removed = com.jayway.jsonpath.JsonPath.read(postAs(owner, "/api/v1/plans/" + planId + "/guests",
+                "{\"displayName\":\"Removed\"}").andReturn().getResponse().getContentAsString(), "$.user.id");
+        deleteAs(owner, "/api/v1/plans/" + planId + "/guests/" + removed).andExpect(status().isNoContent());
+        List<UUID> guests = jdbc.queryForList(
+                "SELECT user_id FROM plan_members WHERE plan_id = ? AND added_by IS NOT NULL", UUID.class, planId);
+        assertThat(guests).hasSize(2);
         deleteAndExpire(owner, planId);
 
         assertThat(purger.purgeDue()).isPositive();
@@ -54,6 +62,9 @@ class PlanPurgeIT extends ApiTestSupport {
         }
         assertThat(count("users", "id", owner.id())).isOne();
         assertThat(count("users", "id", member.id())).isOne();
+        for (UUID guest : guests) {
+            assertThat(count("users", "id", guest)).as("a guest of only this plan goes with it").isZero();
+        }
         assertThat(count("plan_tombstones", "plan_id", planId)).isOne();
         assertThat(events.stream(PlanPurgedEvent.class)).contains(new PlanPurgedEvent(planId));
 

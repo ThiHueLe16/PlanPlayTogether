@@ -70,6 +70,11 @@ public abstract class ApiTestSupport {
     protected record CreatedInvite(UUID id, String token, String joinCode) {
     }
 
+    /** Someone who can't sign in (a guest), for helpers that only need the id. */
+    protected static TestUser withoutToken(UUID id) {
+        return new TestUser(id, null);
+    }
+
     protected TestUser newUser() {
         UUID id = userAccounts.provisionByEmail("user-" + UUID.randomUUID() + "@example.com").profile().id();
         jdbc.update("UPDATE users SET display_name = ? WHERE id = ?", "User " + id.toString().substring(0, 8), id);

@@ -143,6 +143,8 @@ final class SettleUpViewModel {
             sendProblem = String(localized: "An earlier try is still being sent. Try again in a moment.")
         case .participantNotMember:
             sendProblem = String(localized: "\(creditor.name) is no longer a member of the plan.")
+        case .guestCannotSettle:
+            sendProblem = String(localized: "\(creditor.name) hasn't joined yet. Invite them to settle up.")
         case .currencyMismatch:
             serverProblems[.amount] = String(localized: "Payments are in the plan's currency, \(context.currency).")
         case .mediaNotFound, .mediaNotReady:

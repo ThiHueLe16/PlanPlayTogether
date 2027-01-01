@@ -79,7 +79,7 @@ struct PlansHomeView: View {
                     PlanDetailView(
                         viewModel: PlanDetailViewModel(
                             planId: id, preloaded: preloaded, repository: repositories.plans,
-                            realtime: repositories.realtime,
+                            settings: repositories.settings, realtime: repositories.realtime,
                             onUnavailable: { planId in
                                 list.remove(planId: planId)
                                 if notificationFollowUp?.planId == planId { notificationFollowUp = nil }

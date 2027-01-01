@@ -10,6 +10,7 @@ final class MockPlanSettingsRepository: PlanSettingsRepository {
     typealias DeleteHandler = @Sendable (String) async throws(APIError) -> DeletionResult
     typealias DeletedHandler = @Sendable () async throws(APIError) -> [DeletedPlan]
     typealias RestoreHandler = @Sendable (String) async throws(APIError) -> PlanDetail
+    typealias GuestHandler = @Sendable (String) async throws(APIError) -> PlanMember
 
     static let deletion = DeletionResult(
         deletedAt: Date(timeIntervalSince1970: 1_800_000_000),
@@ -22,6 +23,9 @@ final class MockPlanSettingsRepository: PlanSettingsRepository {
         var leaves = 0
         var removals: [String] = []
         var transfers: [String] = []
+        var guestsAdded: [String] = []
+        var guestRenames: [String] = []
+        var guestRemovals: [String] = []
     }
 
     private let onUpdate: UpdateHandler
@@ -32,6 +36,9 @@ final class MockPlanSettingsRepository: PlanSettingsRepository {
     private let onLeave: VoidHandler
     private let onRemove: VoidHandler
     private let onTransfer: VoidHandler
+    private let onAddGuest: GuestHandler
+    private let onRenameGuest: GuestHandler
+    private let onRemoveGuest: VoidHandler
     private let log = OSAllocatedUnfairLock(initialState: Log())
 
     init(
@@ -42,8 +49,14 @@ final class MockPlanSettingsRepository: PlanSettingsRepository {
         onRestore: @escaping RestoreHandler = { _ throws(APIError) in PlanFixtures.lisbonDetail },
         onLeave: @escaping VoidHandler = { _ throws(APIError) in },
         onRemove: @escaping VoidHandler = { _ throws(APIError) in },
-        onTransfer: @escaping VoidHandler = { _ throws(APIError) in }
+        onTransfer: @escaping VoidHandler = { _ throws(APIError) in },
+        onAddGuest: @escaping GuestHandler = { name throws(APIError) in MockPlanSettingsRepository.guest(named: name) },
+        onRenameGuest: @escaping GuestHandler = { name throws(APIError) in MockPlanSettingsRepository.guest(named: name) },
+        onRemoveGuest: @escaping VoidHandler = { _ throws(APIError) in }
     ) {
+        self.onAddGuest = onAddGuest
+        self.onRenameGuest = onRenameGuest
+        self.onRemoveGuest = onRemoveGuest
         self.onUpdate = onUpdate
         self.onPreview = onPreview
         self.onDelete = onDelete
@@ -92,5 +105,28 @@ final class MockPlanSettingsRepository: PlanSettingsRepository {
     func transferOwnership(planId: String, newOwnerId: String) async throws(APIError) {
         log.withLock { $0.transfers.append(newOwnerId) }
         try await onTransfer(newOwnerId)
+    }
+
+    func addGuest(planId: String, displayName: String) async throws(APIError) -> PlanMember {
+        log.withLock { $0.guestsAdded.append(displayName) }
+        return try await onAddGuest(displayName)
+    }
+
+    func renameGuest(planId: String, guestId: String, displayName: String) async throws(APIError) -> PlanMember {
+        log.withLock { $0.guestRenames.append("\(guestId)=\(displayName)") }
+        return try await onRenameGuest(displayName)
+    }
+
+    func removeGuest(planId: String, guestId: String) async throws(APIError) {
+        log.withLock { $0.guestRemovals.append(guestId) }
+        try await onRemoveGuest(guestId)
+    }
+
+    /// The fixture guest (Carla, added by Anna) under another name.
+    static func guest(named name: String) -> PlanMember {
+        let base = PlanFixtures.guest
+        return PlanMember(
+            user: UserSummary(id: base.id, displayName: name, isGuest: true), role: .member, status: .active,
+            joinedAt: base.joinedAt, leftAt: nil, addedBy: base.addedBy)
     }
 }

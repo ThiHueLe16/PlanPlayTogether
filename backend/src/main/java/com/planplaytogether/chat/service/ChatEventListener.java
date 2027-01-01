@@ -12,6 +12,8 @@ import com.planplaytogether.expense.SettlementChangedEvent;
 import com.planplaytogether.itinerary.ItineraryEventChanged;
 import com.planplaytogether.itinerary.ItineraryEventCreated;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
+import com.planplaytogether.plan.GuestAddedEvent;
+import com.planplaytogether.plan.GuestRenamedEvent;
 import com.planplaytogether.plan.MemberJoinedEvent;
 import com.planplaytogether.plan.MembershipEndedEvent;
 import com.planplaytogether.plan.PlanDeletedEvent;
@@ -153,6 +155,22 @@ public class ChatEventListener {
         system.write(event.planId(), "member-joined:" + event.userId() + ":" + event.joinedAt().toEpochMilli(),
                 name(people, event.userId()) + " joined the plan", ChatRefType.MEMBER, event.userId());
         signal(event.planId(), ActivityType.MEMBER_CHANGED, event.userId(), people.get(event.userId()));
+    }
+
+    @ApplicationModuleListener
+    void on(GuestAddedEvent event) {
+        Map<UUID, UserSummary> people = people(event.guestId(), event.actorId());
+        system.write(event.planId(), "guest-added:" + event.guestId(),
+                name(people, event.actorId()) + " added " + name(people, event.guestId()) + " as a guest",
+                // refId = whoever added them: the unread count skips MEMBER lines about the reader themselves.
+                ChatRefType.MEMBER, event.actorId());
+        signal(event.planId(), ActivityType.MEMBER_CHANGED, event.guestId(), people.get(event.actorId()));
+    }
+
+    /** No chat line: only the members' screens refresh the name. */
+    @ApplicationModuleListener
+    void on(GuestRenamedEvent event) {
+        signal(event.planId(), ActivityType.MEMBER_CHANGED, event.guestId(), people(event.actorId()).get(event.actorId()));
     }
 
     @ApplicationModuleListener

@@ -32,4 +32,16 @@ struct LivePlanSettingsRepository: PlanSettingsRepository {
     func transferOwnership(planId: String, newOwnerId: String) async throws(APIError) {
         _ = try await api.send(PlanSettingsEndpoints.transferOwnership(planId: planId, newOwnerId: newOwnerId))
     }
+
+    func addGuest(planId: String, displayName: String) async throws(APIError) -> PlanMember {
+        try await api.send(PlanSettingsEndpoints.addGuest(planId: planId, displayName: displayName))
+    }
+
+    func renameGuest(planId: String, guestId: String, displayName: String) async throws(APIError) -> PlanMember {
+        try await api.send(PlanSettingsEndpoints.renameGuest(planId: planId, guestId: guestId, displayName: displayName))
+    }
+
+    func removeGuest(planId: String, guestId: String) async throws(APIError) {
+        _ = try await api.send(PlanSettingsEndpoints.removeGuest(planId: planId, guestId: guestId))
+    }
 }

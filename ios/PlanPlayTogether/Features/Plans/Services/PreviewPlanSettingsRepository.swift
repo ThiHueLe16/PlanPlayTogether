@@ -30,4 +30,18 @@ struct PreviewPlanSettingsRepository: PlanSettingsRepository {
     func removeMember(planId: String, userId: String) async throws(APIError) {}
 
     func transferOwnership(planId: String, newOwnerId: String) async throws(APIError) {}
+
+    func addGuest(planId: String, displayName: String) async throws(APIError) -> PlanMember {
+        PlanMember(
+            user: UserSummary(id: "g-\(UUID().uuidString.lowercased())", displayName: displayName, isGuest: true),
+            role: .member, status: .active, joinedAt: Date(), leftAt: nil, addedBy: PlanFixtures.anna.id)
+    }
+
+    func renameGuest(planId: String, guestId: String, displayName: String) async throws(APIError) -> PlanMember {
+        PlanMember(
+            user: UserSummary(id: guestId, displayName: displayName, isGuest: true), role: .member, status: .active,
+            joinedAt: Date(), leftAt: nil, addedBy: PlanFixtures.anna.id)
+    }
+
+    func removeGuest(planId: String, guestId: String) async throws(APIError) {}
 }

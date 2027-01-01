@@ -271,6 +271,49 @@ final class PlanNavigationUITests: XCTestCase {
         goBack(to: "Lisbon long weekend")
     }
 
+    // MARK: Guests
+
+    func testAGuestCanBeAddedInPlanSettings() {
+        launch()
+        openPlan()
+        let settings = app.buttons["Plan settings"]
+        if !settings.waitForExistence(timeout: 2) {
+            app.navigationBars["Lisbon long weekend"].buttons.element(boundBy: app.navigationBars["Lisbon long weekend"].buttons.count - 1).tap()
+        }
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        expectScreen("Plan settings")
+
+        let add = app.buttons["add-guest"]
+        for _ in 0..<3 where !add.isHittable { app.swipeUp() }
+        add.tap()
+        let name = app.textFields["guest-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Dora")
+        app.navigationBars["Add guest"].buttons["Add"].tap()
+
+        XCTAssertTrue(app.staticTexts["Dora"].waitForExistence(timeout: 5), "the guest is in the members list")
+        XCTAssertTrue(app.descendants(matching: .any)["guest-badge"].exists)
+    }
+
+    func testAGuestCanBeAddedFromThePlanScreen() {
+        launch()
+        openPlan()
+
+        let add = app.buttons["plan-add-guest"]
+        for _ in 0..<4 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "under the members list")
+        add.tap()
+        let name = app.textFields["guest-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Dora")
+        app.navigationBars["Add guest"].buttons["Add"].tap()
+
+        XCTAssertTrue(app.staticTexts["Dora"].waitForExistence(timeout: 5), "the guest is in the members list at once")
+        XCTAssertTrue(app.descendants(matching: .any)["guest-badge"].exists)
+        expectScreen("Lisbon long weekend")
+    }
+
     // MARK: Solo mode
 
     func testAPlanWithOnlyMeShowsSpendingWithoutBalances() {

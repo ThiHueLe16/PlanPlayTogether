@@ -63,6 +63,12 @@ public class PlanPurgeRepository {
         jdbc.execute("SET CONSTRAINTS ALL IMMEDIATE");
     }
 
+    /** The plan's guests (also removed ones), before the purge cascades their memberships away. */
+    public List<UUID> guestIds(UUID planId) {
+        return jdbc.queryForList("SELECT user_id FROM plan_members WHERE plan_id = ? AND added_by IS NOT NULL",
+                UUID.class, planId);
+    }
+
     public int deleteTombstonesPurgedBefore(Instant cutoff) {
         return jdbc.update("DELETE FROM plan_tombstones WHERE purged_at < ?", Timestamp.from(cutoff));
     }

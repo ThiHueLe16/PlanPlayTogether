@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * changes on one plan (e.g. the last two members leaving at once) run one after the other and see each other's
  * result; owner-only actions re-check the role after taking the lock. Leaving/removal needs a zero balance with everyone ({@link PlanBalances}); the OWNER must transfer
  * ownership before leaving while others remain; the last ACTIVE member leaving soft-deletes the plan (restorable).
+ * Guests don't count as "others" there (they can't own a plan), and are removed through {@link GuestService}.
  */
 @Service
 public class MembershipService {
@@ -67,10 +68,12 @@ public class MembershipService {
         List<MemberRow> rows = members.findMembers(planId, statuses);
         Map<UUID, UserSummary> summaries = users.summariesOf(rows.stream().map(MemberRow::userId).toList());
         return rows.stream()
-                .filter(row -> summaries.containsKey(row.userId()))
+                // A removed guest was in no expense: nothing to show them for.
+                .filter(row -> summaries.containsKey(row.userId())
+                        && (row.addedBy() == null || row.status() == MemberStatus.ACTIVE))
                 .map(row -> new PlanMemberView(
                         summaries.get(row.userId()).asFormerMember(row.status() != MemberStatus.ACTIVE),
-                        row.role(), row.status(), row.joinedAt(), row.leftAt()))
+                        row.role(), row.status(), row.joinedAt(), row.leftAt(), row.addedBy()))
                 .toList();
     }
 
@@ -79,7 +82,8 @@ public class MembershipService {
         access.requireActiveMember(planId, userId);
         Plan plan = lockPlan(planId);
         PlanMember me = activeMember(planId, userId, ErrorCode.NOT_PLAN_MEMBER);
-        long othersActive = members.countActive(planId) - 1;
+        // Guests can't own or keep the plan: with only guests left, leaving is like being the last member.
+        long othersActive = members.countActiveWithAccount(planId) - 1;
         if (me.getRole() == PlanRole.OWNER && othersActive > 0) {
             throw new DomainException(ErrorCode.OWNER_MUST_TRANSFER,
                     "Transfer ownership to another member before leaving.");
@@ -104,6 +108,9 @@ public class MembershipService {
         Plan plan = lockPlan(planId);
         access.requireOwner(planId, ownerId);   // still the owner now that concurrent transfers are excluded?
         PlanMember member = activeMember(planId, memberId, ErrorCode.USER_NOT_FOUND);
+        if (member.isGuest()) {
+            throw DomainException.invalidField("userId", "is a guest: remove them with DELETE /plans/{planId}/guests/{guestId}");
+        }
         rejectOpenBalances(planId, memberId, plan.getCurrency());
         Instant now = clock.instant();
         member.remove(now);
@@ -123,6 +130,9 @@ public class MembershipService {
         PlanMember next = members.findById(new PlanMemberKey(planId, newOwnerId))
                 .filter(PlanMember::isActive)
                 .orElseThrow(() -> DomainException.invalidField("newOwnerId", "must be an active member of this plan"));
+        if (next.isGuest()) {
+            throw DomainException.invalidField("newOwnerId", "must be a member with an account, not a guest");
+        }
         current.makeMember();
         members.flush();
         next.makeOwner();

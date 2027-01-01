@@ -37,6 +37,8 @@ struct APIErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     static let versionConflict = APIErrorCode(rawValue: "VERSION_CONFLICT")
     static let memberHasOpenBalance = APIErrorCode(rawValue: "MEMBER_HAS_OPEN_BALANCE")
     static let ownerMustTransfer = APIErrorCode(rawValue: "OWNER_MUST_TRANSFER")
+    static let guestInUse = APIErrorCode(rawValue: "GUEST_IN_USE")
+    static let guestCannotSettle = APIErrorCode(rawValue: "GUEST_CANNOT_SETTLE")
     static let invalidSettlementTransition = APIErrorCode(rawValue: "INVALID_SETTLEMENT_TRANSITION")
     static let settlementAlreadyPending = APIErrorCode(rawValue: "SETTLEMENT_ALREADY_PENDING")
     static let planCurrencyLocked = APIErrorCode(rawValue: "PLAN_CURRENCY_LOCKED")

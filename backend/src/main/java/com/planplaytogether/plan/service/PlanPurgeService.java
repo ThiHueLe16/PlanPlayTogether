@@ -4,9 +4,11 @@ import com.planplaytogether.media.MediaLibrary;
 import com.planplaytogether.plan.PlanPurgedEvent;
 import com.planplaytogether.plan.repository.DuePlan;
 import com.planplaytogether.plan.repository.PlanPurgeRepository;
+import com.planplaytogether.user.UserAccounts;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -34,16 +36,18 @@ public class PlanPurgeService {
 
     private final PlanPurgeRepository purges;
     private final MediaLibrary media;
+    private final UserAccounts users;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate transaction;
     private final PlanProperties properties;
     private final Clock clock;
 
-    public PlanPurgeService(PlanPurgeRepository purges, MediaLibrary media,
+    public PlanPurgeService(PlanPurgeRepository purges, MediaLibrary media, UserAccounts users,
             ApplicationEventPublisher events, PlatformTransactionManager transactionManager,
             PlanProperties properties, Clock clock) {
         this.purges = purges;
         this.media = media;
+        this.users = users;
         this.events = events;
         this.transaction = new TransactionTemplate(transactionManager);
         // each plan in its own transaction, even if a caller has one open (one failure must not doom the others)
@@ -93,7 +97,9 @@ public class PlanPurgeService {
         UUID planId = due.get().id();
         locked.set(planId);
         media.releasePlanMedia(planId);
+        List<UUID> guests = purges.guestIds(planId);
         purges.hardDelete(due.get(), now);
+        users.deleteOrphanGuests(guests);   // the plan was their only one: nothing refers to them any more
         events.publishEvent(new PlanPurgedEvent(planId));
         return due;
     }

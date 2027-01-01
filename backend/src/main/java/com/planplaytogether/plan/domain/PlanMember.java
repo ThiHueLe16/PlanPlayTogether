@@ -42,6 +42,10 @@ public class PlanMember implements Persistable<PlanMemberKey> {
     @Column(name = "left_at")
     private Instant leftAt;
 
+    /** Set only for a guest: who added them (V14). */
+    @Column(name = "added_by", updatable = false)
+    private UUID addedBy;
+
     @Transient
     private boolean newEntity;
 
@@ -56,6 +60,13 @@ public class PlanMember implements Persistable<PlanMemberKey> {
         member.status = MemberStatus.ACTIVE;
         member.joinedAt = now;
         member.newEntity = true;
+        return member;
+    }
+
+    /** A guest (a person without an account yet) added by {@code addedBy}. */
+    public static PlanMember addGuest(UUID planId, UUID guestId, UUID addedBy, Instant now) {
+        PlanMember member = join(planId, guestId, PlanRole.MEMBER, now);
+        member.addedBy = addedBy;
         return member;
     }
 
@@ -89,6 +100,14 @@ public class PlanMember implements Persistable<PlanMemberKey> {
         return status == MemberStatus.ACTIVE;
     }
 
+    public boolean isGuest() {
+        return addedBy != null;
+    }
+
+    public UUID getAddedBy() {
+        return addedBy;
+    }
+
     @PostLoad
     @PostPersist
     void markPersisted() {
@@ -115,6 +134,10 @@ public class PlanMember implements Persistable<PlanMemberKey> {
 
     public MemberStatus getStatus() {
         return status;
+    }
+
+    public Instant getJoinedAt() {
+        return joinedAt;
     }
 
     public Instant getLeftAt() {

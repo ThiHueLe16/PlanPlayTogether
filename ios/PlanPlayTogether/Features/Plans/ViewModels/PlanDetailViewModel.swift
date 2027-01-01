@@ -11,6 +11,8 @@ final class PlanDetailViewModel {
     private(set) var members: AsyncState<[PlanMember]> = .idle
 
     @ObservationIgnored private let repository: any PlansRepository
+    /// Adding guests from the members list; `nil`: not offered (previews).
+    @ObservationIgnored private let settings: (any PlanSettingsRepository)?
     @ObservationIgnored private let onUnavailable: @MainActor (String) -> Void
     @ObservationIgnored private let onLoaded: @MainActor (PlanDetail) -> Void
     @ObservationIgnored private let realtime: (any RealtimeClient)?
@@ -37,12 +39,14 @@ final class PlanDetailViewModel {
         planId: String,
         preloaded: PlanDetail? = nil,
         repository: any PlansRepository,
+        settings: (any PlanSettingsRepository)? = nil,
         realtime: (any RealtimeClient)? = nil,
         onUnavailable: @escaping @MainActor (String) -> Void = { _ in },
         onLoaded: @escaping @MainActor (PlanDetail) -> Void = { _ in }
     ) {
         self.planId = planId
         self.repository = repository
+        self.settings = settings
         self.realtime = realtime
         self.onUnavailable = onUnavailable
         self.onLoaded = onLoaded
@@ -136,6 +140,27 @@ final class PlanDetailViewModel {
     func apply(_ plan: PlanDetail) {
         detail = .loaded(plan)
         onLoaded(plan)
+    }
+
+    /// Any member may add a guest (contract §6), so everyone who sees the members list may.
+    var canAddGuests: Bool { settings != nil && members.value != nil }
+
+    /// - Returns: a problem to show in the name sheet, or `nil` when the guest was added (and is in the list).
+    func addGuest(named name: String) async -> String? {
+        guard let settings else { return nil }
+        do {
+            let guest = try await settings.addGuest(
+                planId: planId, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            if let current = members.value {
+                members = .loaded(current + [guest])   // at once; others see it through the member signal
+            } else {
+                await loadMembers()
+            }
+            await refreshDetail()   // the member count
+            return nil
+        } catch {
+            return GuestNameProblem.message(for: error)
+        }
     }
 
     func loadMembers() async {

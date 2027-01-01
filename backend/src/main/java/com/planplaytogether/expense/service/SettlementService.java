@@ -91,6 +91,11 @@ public class SettlementService {
                     "You can only settle up with current members of the plan.",
                     Map.of("userIds", List.of(input.toUserId())));
         }
+        if (memberships.isGuest(planId, input.toUserId())) {
+            throw new DomainException(ErrorCode.GUEST_CANNOT_SETTLE,
+                    "This person is a guest without an account: they can settle up once they join the plan.",
+                    Map.of("userIds", List.of(input.toUserId())));
+        }
         if (input.currency() == null || !CurrencyMinorUnits.supportedCodes().contains(input.currency())) {
             throw DomainException.invalidField("amount.currency", "is not a supported currency");
         }

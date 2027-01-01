@@ -27,6 +27,18 @@ public interface UserAccounts {
      */
     Optional<PublicProfile> publicProfileOf(UUID userId);
 
+    /**
+     * Creates a guest: a person known only by name, who can never sign in (no email or phone). The plan module adds
+     * them to a plan. @throws com.planplaytogether.common.error.DomainException {@code VALIDATION_FAILED} (name)
+     */
+    UUID createGuest(String displayName);
+
+    /** Renames a guest; @throws com.planplaytogether.common.error.DomainException {@code USER_NOT_FOUND} if not one. */
+    void renameGuest(UUID guestId, String displayName);
+
+    /** Deletes those of these guests who are in no plan any more (after a plan purge); other ids are left alone. */
+    void deleteOrphanGuests(Collection<UUID> guestIds);
+
     /** Public summaries of many users in one query; unknown ids are simply absent from the map. */
     Map<UUID, UserSummary> summariesOf(Collection<UUID> userIds);
 }

@@ -39,6 +39,11 @@ enum PlanFixtures {
         days: [CalendarDate("2026-12-12")!, CalendarDate("2026-12-13")!, CalendarDate("2026-12-14")!],
         myRole: .owner, createdBy: anna, version: 3)
 
+    /// A guest (no account yet) Anna added, for previews.
+    static let guest = PlanMember(
+        user: UserSummary(id: "g-carla", displayName: "Carla", isGuest: true), role: .member, status: .active,
+        joinedAt: Date(timeIntervalSince1970: 1_790_300_000), leftAt: nil, addedBy: anna.id)
+
     /// The hike's only member.
     static let hikeMembers = [PlanMember(
         user: anna, role: .owner, status: .active, joinedAt: Date(timeIntervalSince1970: 1_790_000_000), leftAt: nil)]

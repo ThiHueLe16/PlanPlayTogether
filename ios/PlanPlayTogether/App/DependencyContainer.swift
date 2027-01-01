@@ -110,7 +110,7 @@ final class DependencyContainer {
     var planScreenRepositories: PlanScreenRepositories {
         PlanScreenRepositories(
             plans: plansRepository, invites: invitesRepository, settings: planSettingsRepository,
-            uploader: mediaUploader, realtime: webSocket)
+            uploader: mediaUploader, realtime: webSocket, currentUser: me)
     }
 
     /// What the itinerary screens need.

@@ -48,6 +48,16 @@ public class EventAttendeeRepository {
                 eventId, userId) == 1;
     }
 
+    /**
+     * Drops the user from every event of the plan (a removed guest). The caller holds the plan's {@code FOR UPDATE}
+     * lock, which keeps every event write of the plan out meanwhile.
+     */
+    public void removeFromPlan(UUID planId, UUID userId) {
+        jdbc.update("""
+                DELETE FROM event_attendees a USING itinerary_events e
+                WHERE a.event_id = e.id AND e.plan_id = ? AND a.user_id = ?""", planId, userId);
+    }
+
     /** @return whether the user was listed */
     public boolean remove(UUID eventId, UUID userId) {
         return jdbc.update("DELETE FROM event_attendees WHERE event_id = ? AND user_id = ?", eventId, userId) == 1;

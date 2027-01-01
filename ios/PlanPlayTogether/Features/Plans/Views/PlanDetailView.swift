@@ -4,6 +4,7 @@ import SwiftUI
 struct PlanDetailView: View {
     @State private var viewModel: PlanDetailViewModel
     @State private var showsInvites = false
+    @State private var isAddingGuest = false
     @Environment(\.locale) private var locale
     @Environment(\.planLinks) private var links
     @Environment(PlanNavigation.self) private var navigation: PlanNavigation?
@@ -59,6 +60,9 @@ struct PlanDetailView: View {
                 InvitesSheet(viewModel: InvitesViewModel(
                     planId: plan.id, planTitle: plan.title, repository: repositories.invites))
             }
+        }
+        .sheet(isPresented: $isAddingGuest) {
+            GuestNameSheet(guest: nil, onSave: { await viewModel.addGuest(named: $0) })
         }
         // Also runs on coming back from a pushed screen: chat (unread count), settings (members), expenses (balance).
         .task { await viewModel.load() }
@@ -125,6 +129,10 @@ struct PlanDetailView: View {
 
             Section {
                 members
+                if viewModel.canAddGuests {
+                    Button("Add guest", systemImage: "person.badge.plus") { isAddingGuest = true }
+                        .accessibilityIdentifier("plan-add-guest")
+                }
             } header: {
                 Text("Members (\(plan.memberCount))")
             }
@@ -182,7 +190,7 @@ struct PlanDetailView: View {
                 PlanSettingsView(
                     viewModel: PlanSettingsViewModel(
                         plan: plan, settings: repositories.settings, plans: repositories.plans,
-                        onChanged: { viewModel.apply($0) }, onExit: onExit),
+                        currentUser: repositories.currentUser, onChanged: { viewModel.apply($0) }, onExit: onExit),
                     repositories: repositories)
             }
         }
@@ -209,7 +217,9 @@ struct PlanDetailView: View {
 #Preview {
     NavigationStack {
         PlanDetailView(
-            viewModel: PlanDetailViewModel(planId: PlanFixtures.lisbon.id, repository: PreviewPlansRepository()),
+            viewModel: PlanDetailViewModel(
+                planId: PlanFixtures.lisbon.id, repository: PreviewPlansRepository(),
+                settings: PreviewPlanSettingsRepository()),
             repositories: .preview)
     }
 }

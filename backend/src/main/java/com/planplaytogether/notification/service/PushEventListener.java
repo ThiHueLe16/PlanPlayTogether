@@ -7,6 +7,7 @@ import com.planplaytogether.expense.SettlementChangedEvent;
 import com.planplaytogether.itinerary.ItineraryEventCreated;
 import com.planplaytogether.itinerary.ItineraryEventDeleted;
 import com.planplaytogether.notification.domain.PushTargetType;
+import com.planplaytogether.plan.GuestAddedEvent;
 import com.planplaytogether.plan.MemberJoinedEvent;
 import com.planplaytogether.plan.PlanDeletedEvent;
 import com.planplaytogether.plan.PlanMembershipQuery;
@@ -144,6 +145,17 @@ public class PushEventListener {
         String who = PushTexts.name(people(event.userId()), event.userId());
         queue.queue(event.planId(), "member-joined:" + event.userId() + ":" + event.joinedAt().toEpochMilli(),
                 othersThan(event.planId(), event.userId()), who + " joined the plan", PushTargetType.PLAN, null);
+    }
+
+    @ApplicationModuleListener
+    void on(GuestAddedEvent event) {
+        if (!queue.active()) {
+            return;
+        }
+        Map<UUID, UserSummary> people = people(event.actorId(), event.guestId());
+        queue.queue(event.planId(), "guest-added:" + event.guestId(), othersThan(event.planId(), event.actorId()),
+                PushTexts.name(people, event.actorId()) + " added " + PushTexts.name(people, event.guestId())
+                        + " as a guest", PushTargetType.PLAN, null);
     }
 
     /**
