@@ -33,6 +33,10 @@ public class User {
     @Column(name = "avatar_media_id")
     private UUID avatarMediaId;
 
+    /** REGULAR or GUEST (V14); set by the insert queries only. */
+    @Column(nullable = false, length = 8, insertable = false, updatable = false)
+    private String kind;
+
     @Column(length = 280)
     private String bio;
 

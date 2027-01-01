@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.planplaytogether.media.MediaLibrary;
+import com.planplaytogether.user.UserAccounts;
 import com.planplaytogether.plan.PlanPurgedEvent;
 import com.planplaytogether.plan.repository.DuePlan;
 import com.planplaytogether.plan.repository.PlanPurgeRepository;
@@ -97,7 +98,7 @@ class PlanPurgeServiceTest {
 
     private PlanPurgeService service(int batchSize) {
         when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
-        return new PlanPurgeService(repository, media, events, transactions,
+        return new PlanPurgeService(repository, media, mock(UserAccounts.class), events, transactions,
                 new PlanProperties(Duration.ofDays(30), "https://ppt.app/i", batchSize, Duration.ofDays(90),
                         20, Duration.ofHours(1)),
                 Clock.fixed(NOW, ZoneOffset.UTC));

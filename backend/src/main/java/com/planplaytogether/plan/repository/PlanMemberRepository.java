@@ -28,7 +28,8 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
     List<MemberPreviewRow> findMemberPreviews(Collection<UUID> planIds);
 
     @Query("""
-            select new com.planplaytogether.plan.repository.MemberRow(m.key.userId, m.role, m.status, m.joinedAt, m.leftAt)
+            select new com.planplaytogether.plan.repository.MemberRow(
+                m.key.userId, m.role, m.status, m.joinedAt, m.leftAt, m.addedBy)
             from PlanMember m where m.key.planId = :planId and m.status in :statuses
             order by m.joinedAt, m.key.userId""")
     List<MemberRow> findMembers(UUID planId, Collection<MemberStatus> statuses);
@@ -51,6 +52,11 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
               and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
     Optional<Instant> findActiveJoinedAt(UUID planId, UUID userId);
 
+    @Query("""
+            select count(m) > 0 from PlanMember m
+            where m.key.planId = :planId and m.key.userId = :userId and m.addedBy is not null""")
+    boolean isGuest(UUID planId, UUID userId);
+
     @Query("select m.key.userId from PlanMember m where m.key.planId = :planId and m.status in :statuses")
     Set<UUID> findUserIds(UUID planId, Collection<MemberStatus> statuses);
 
@@ -58,6 +64,13 @@ public interface PlanMemberRepository extends JpaRepository<PlanMember, PlanMemb
             select count(m) from PlanMember m
             where m.key.planId = :planId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE""")
     long countActive(UUID planId);
+
+    /** ACTIVE members who have an account (guests left out): who could still own or use the plan. */
+    @Query("""
+            select count(m) from PlanMember m
+            where m.key.planId = :planId and m.status = com.planplaytogether.plan.domain.MemberStatus.ACTIVE
+              and m.addedBy is null""")
+    long countActiveWithAccount(UUID planId);
 
     /**
      * Both are ACTIVE members of at least one plan that is not deleted; stops at the first match

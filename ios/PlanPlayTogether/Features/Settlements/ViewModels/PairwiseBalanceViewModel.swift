@@ -58,7 +58,7 @@ final class PairwiseBalanceViewModel {
     }
 
     var canSettleUp: Bool {
-        owed != nil && pending == nil && !person.isFormerMember
+        owed != nil && pending == nil && !person.isFormerMember && !person.isGuest
     }
 
     /// Why "Settle up" isn't offered although I owe them.
@@ -66,6 +66,9 @@ final class PairwiseBalanceViewModel {
         guard owed != nil else { return nil }
         if pending != nil { return String(localized: "A payment between you is waiting for confirmation.") }
         if person.isFormerMember { return String(localized: "\(person.name) has left the plan.") }
+        if person.isGuest {
+            return String(localized: "\(person.name) hasn't joined yet. Invite them to settle up.")
+        }
         return nil
     }
 

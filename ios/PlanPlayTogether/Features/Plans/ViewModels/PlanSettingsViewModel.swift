@@ -2,6 +2,7 @@ import Foundation
 import Observation
 
 /// A plan's settings: who's in, and (for the owner) removing people and handing the plan over; leaving it.
+/// Any member adds guests (people without an account yet); whoever added one, or the owner, renames or removes it.
 /// Editing and deleting open their own screens from here.
 @MainActor
 @Observable
@@ -15,8 +16,12 @@ final class PlanSettingsViewModel {
     /// Leaving or removing was refused over open balances (sheet).
     var balanceBlock: BalanceBlockNotice?
 
+    /// Me, once known: whether I added a guest.
+    private(set) var myId: String?
+
     @ObservationIgnored private let settings: any PlanSettingsRepository
     @ObservationIgnored private let plans: any PlansRepository
+    @ObservationIgnored private let currentUser: (any CurrentUserProvider)?
     @ObservationIgnored private let onChanged: @MainActor (PlanDetail) -> Void
     @ObservationIgnored private let onExit: @MainActor (PlanExit) -> Void
     /// Bumped by every plan reload: an older answer that arrives later is dropped.
@@ -31,33 +36,49 @@ final class PlanSettingsViewModel {
         plan: PlanDetail,
         settings: any PlanSettingsRepository,
         plans: any PlansRepository,
+        currentUser: (any CurrentUserProvider)? = nil,
         onChanged: @escaping @MainActor (PlanDetail) -> Void,
         onExit: @escaping @MainActor (PlanExit) -> Void
     ) {
         self.plan = plan
         self.settings = settings
         self.plans = plans
+        self.currentUser = currentUser
         self.onChanged = onChanged
         self.onExit = onExit
     }
 
     var isOwner: Bool { plan.myRole == .owner }
-    var isLastMember: Bool { plan.memberCount <= 1 }
+    /// No one else with an account: guests can't keep the plan, so leaving deletes it (contract §6).
+    var isLastMember: Bool {
+        guard let members = members.value else { return plan.memberCount <= 1 }
+        return members.filter { $0.status == .active && !$0.user.isGuest }.count <= 1
+    }
     /// The owner of a plan with others in it hands it over before leaving.
     var mustTransferBeforeLeaving: Bool { isOwner && !isLastMember }
     var isBusy: Bool { pending != nil }
 
-    /// The people the owner can remove or hand the plan to: everyone else.
+    /// The people the owner can remove or hand the plan to: everyone else with an account (guests have their own
+    /// actions).
     var otherMembers: [PlanMember] {
         guard isOwner else { return [] }
-        return (members.value ?? []).filter { $0.role != .owner }
+        return (members.value ?? []).filter { $0.role != .owner && !$0.user.isGuest }
+    }
+
+    /// Whoever added the guest, or the owner.
+    func canManage(_ member: PlanMember) -> Bool {
+        member.user.isGuest && (isOwner || (myId != nil && member.addedBy == myId))
     }
 
     /// What leaving does, for the confirmation.
     var leaveImpact: String {
-        isLastMember
-            ? String(localized: "You're the last member, so leaving deletes \u{201C}\(plan.title)\u{201D}. You can restore it from Recently deleted for 30 days.")
-            : String(localized: "You'll lose access to the itinerary, chat and expenses. An invite brings you back.")
+        guard isLastMember else {
+            return String(localized: "You'll lose access to the itinerary, chat and expenses. An invite brings you back.")
+        }
+        let hasGuests = (members.value ?? []).contains { $0.status == .active && $0.user.isGuest }
+        return hasGuests
+            ? String(localized: "Only guests are left, so leaving deletes \u{201C}\(plan.title)\u{201D} with its guests. You can restore it from Recently deleted for 30 days.")
+            : String(localized: "You're the last member, so leaving deletes \u{201C}\(plan.title)\u{201D}. You can restore it from Recently deleted for 30 days.")
     }
 
     func load() async {
@@ -70,6 +91,7 @@ final class PlanSettingsViewModel {
         membersGeneration += 1
         let generation = membersGeneration
         if members.value == nil { members = .loading }
+        if myId == nil { myId = try? await currentUser?.userId() }
         do {
             let loaded = try await plans.members(planId: plan.id)
             guard generation == membersGeneration else { return }
@@ -167,6 +189,82 @@ final class PlanSettingsViewModel {
             case .forbidden:
                 problem = String(localized: "Only the plan's owner can hand it over.")
                 await reloadPlan()
+            default:
+                if isGone(error) { return onExit(.left) }
+                problem = ErrorPresentation(error)?.message
+            }
+        }
+    }
+
+    // MARK: Guests
+
+    /// - Returns: a problem to show in the name sheet, or `nil` when the guest was added.
+    func addGuest(named name: String) async -> String? {
+        guard !isBusy else { return nil }
+        pending = .addGuest
+        defer { pending = nil }
+        do {
+            let guest = try await settings.addGuest(planId: plan.id, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            if let current = members.value {
+                membersGeneration += 1
+                members = .loaded(current + [guest])
+            } else {
+                await loadMembers()   // the list wasn't there (still loading or failed): fetch it with the guest
+            }
+            await reloadPlan()
+            return nil
+        } catch {
+            if isGone(error) { onExit(.left); return nil }
+            return GuestNameProblem.message(for: error)
+        }
+    }
+
+    /// - Returns: a problem to show in the name sheet, or `nil` when renamed.
+    func rename(_ guest: PlanMember, to name: String) async -> String? {
+        guard !isBusy else { return nil }
+        pending = .renameGuest(userId: guest.id)
+        defer { pending = nil }
+        do {
+            let renamed = try await settings.renameGuest(
+                planId: plan.id, guestId: guest.id, displayName: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            membersGeneration += 1
+            members = .loaded((members.value ?? []).map { $0.id == renamed.id ? renamed : $0 })
+            return nil
+        } catch {
+            switch error.code {
+            case .userNotFound:
+                dropMember(guest.id)
+                await reloadPlan()
+                return String(localized: "\(guest.user.name) is no longer in this plan.")
+            case .forbidden:
+                return String(localized: "Only whoever added \(guest.user.name), or the plan's owner, can rename them.")
+            default:
+                if isGone(error) { onExit(.left); return nil }
+                return GuestNameProblem.message(for: error)
+            }
+        }
+    }
+
+    func removeGuest(_ guest: PlanMember) async {
+        guard !isBusy else { return }
+        pending = .removeGuest(userId: guest.id)
+        defer { pending = nil }
+        do {
+            try await settings.removeGuest(planId: plan.id, guestId: guest.id)
+            dropMember(guest.id)
+            await reloadPlan()
+        } catch {
+            switch error.code {
+            case .guestInUse:
+                let count = error.serverError?.details?["expenseCount"]?.int64Value ?? 0
+                problem = count == 1
+                    ? String(localized: "\(guest.user.name) is in an expense. Take them out of it first.")
+                    : String(localized: "\(guest.user.name) is in \(count) expenses. Take them out of those first.")
+            case .userNotFound:
+                dropMember(guest.id)
+                await reloadPlan()
+            case .forbidden:
+                problem = String(localized: "Only whoever added \(guest.user.name), or the plan's owner, can remove them.")
             default:
                 if isGone(error) { return onExit(.left) }
                 problem = ErrorPresentation(error)?.message

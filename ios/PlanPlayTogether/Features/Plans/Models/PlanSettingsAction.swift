@@ -3,4 +3,7 @@ enum PlanSettingsAction: Hashable, Sendable {
     case leave
     case remove(userId: String)
     case transfer(userId: String)
+    case addGuest
+    case renameGuest(userId: String)
+    case removeGuest(userId: String)
 }

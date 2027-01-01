@@ -6,6 +6,7 @@ import com.planplaytogether.user.repository.UserSummaryRow;
 import com.planplaytogether.common.error.DomainException;
 import com.planplaytogether.common.error.ErrorCode;
 import com.planplaytogether.common.id.UuidV7;
+import com.planplaytogether.common.validation.TextInput;
 import com.planplaytogether.user.ProvisionedUser;
 import com.planplaytogether.user.PublicProfile;
 import com.planplaytogether.user.UserAccounts;
@@ -30,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class UserAccountService implements UserAccounts {
+
+    /** Same limit as a profile's display name. */
+    private static final int GUEST_NAME_MAX = 60;
 
     private final UserRepository users;
     private final MediaLibrary media;
@@ -72,9 +76,35 @@ public class UserAccountService implements UserAccounts {
         return users.findPublicProfileRow(userId).map(row -> {
             String avatarUrl = row.avatarMediaId() == null ? null
                     : avatarUrl(media.urlsOf(List.of(row.avatarMediaId())), row.avatarMediaId());
-            return new PublicProfile(new UserSummary(row.id(), row.handle(), row.displayName(), avatarUrl, false),
+            return new PublicProfile(new UserSummary(row.id(), row.handle(), row.displayName(), avatarUrl, false,
+                    UserSummaryRow.GUEST.equals(row.kind())),
                     row.paymentNote());
         });
+    }
+
+    @Override
+    @Transactional
+    public UUID createGuest(String displayName) {
+        UUID id = UuidV7.generate();
+        users.insertGuest(id, TextInput.requiredLine(displayName, "displayName", GUEST_NAME_MAX));
+        return id;
+    }
+
+    @Override
+    @Transactional
+    public void renameGuest(UUID guestId, String displayName) {
+        String name = TextInput.requiredLine(displayName, "displayName", GUEST_NAME_MAX);
+        if (users.renameGuest(guestId, name) == 0) {
+            throw new DomainException(ErrorCode.USER_NOT_FOUND, "This guest does not exist.");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void deleteOrphanGuests(Collection<UUID> guestIds) {
+        if (!guestIds.isEmpty()) {
+            users.deleteOrphanGuests(guestIds.toArray(UUID[]::new));
+        }
     }
 
     @Override
@@ -89,7 +119,7 @@ public class UserAccountService implements UserAccounts {
         Map<UUID, UserSummary> byId = new HashMap<>();
         for (UserSummaryRow row : rows) {
             byId.put(row.id(), new UserSummary(row.id(), row.handle(), row.displayName(),
-                    avatarUrl(avatars, row.avatarMediaId()), false));
+                    avatarUrl(avatars, row.avatarMediaId()), false, row.isGuest()));
         }
         return byId;
     }

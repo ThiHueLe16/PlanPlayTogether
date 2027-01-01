@@ -30,6 +30,18 @@ enum PlanSettingsEndpoints {
         Endpoint(.delete, "/plans/\(planId)/members/\(userId)")
     }
 
+    static func addGuest(planId: String, displayName: String) -> Endpoint<PlanMember> {
+        Endpoint(.post, "/plans/\(planId)/guests", body: GuestNameBody(displayName: displayName))
+    }
+
+    static func renameGuest(planId: String, guestId: String, displayName: String) -> Endpoint<PlanMember> {
+        Endpoint(.patch, "/plans/\(planId)/guests/\(guestId)", body: GuestNameBody(displayName: displayName))
+    }
+
+    static func removeGuest(planId: String, guestId: String) -> Endpoint<EmptyResponse> {
+        Endpoint(.delete, "/plans/\(planId)/guests/\(guestId)")
+    }
+
     static func transferOwnership(planId: String, newOwnerId: String) -> Endpoint<EmptyResponse> {
         Endpoint(.post, "/plans/\(planId)/transfer-ownership", body: TransferOwnershipBody(newOwnerId: newOwnerId))
     }

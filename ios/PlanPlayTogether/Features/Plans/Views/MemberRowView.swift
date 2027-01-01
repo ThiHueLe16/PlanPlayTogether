@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A member of a plan with their role.
+/// A member of a plan with their role; a guest (no account yet) says so.
 struct MemberRowView: View {
     let member: PlanMember
 
@@ -16,6 +16,15 @@ struct MemberRowView: View {
                 }
             }
             Spacer()
+            if member.user.isGuest {
+                Text("Guest")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                    .accessibilityIdentifier("guest-badge")
+            }
             if member.role == .owner {
                 Text("Owner")
                     .font(.caption.bold())
@@ -26,5 +35,5 @@ struct MemberRowView: View {
 }
 
 #Preview {
-    List(PlanFixtures.members) { MemberRowView(member: $0) }
+    List(PlanFixtures.members + [PlanFixtures.guest]) { MemberRowView(member: $0) }
 }

@@ -58,6 +58,15 @@ public interface ExpenseRepository extends JpaRepository<Expense, UUID> {
     @Query("select count(e) from Expense e where e.planId = :planId and e.deletedAt is null")
     long countActive(UUID planId);
 
+    /** Non-deleted expenses of the plan with the person as payer or participant. */
+    @Query(value = """
+            SELECT count(*) FROM expenses e
+            WHERE e.plan_id = :planId AND e.deleted_at IS NULL
+              AND (e.paid_by = :userId
+                   OR EXISTS (SELECT 1 FROM expense_splits s WHERE s.expense_id = e.id AND s.user_id = :userId))""",
+            nativeQuery = true)
+    long countInvolving(UUID planId, UUID userId);
+
     /** Locks the event's non-deleted expenses (the event itself is locked by the caller). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from Expense e where e.planId = :planId and e.eventId = :eventId and e.deletedAt is null")

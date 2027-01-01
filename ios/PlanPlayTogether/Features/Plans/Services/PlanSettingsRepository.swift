@@ -22,4 +22,13 @@ protocol PlanSettingsRepository: Sendable {
 
     /// Owner only; I become a member.
     func transferOwnership(planId: String, newOwnerId: String) async throws(APIError)
+
+    /// Any member adds someone without an account yet, by name.
+    func addGuest(planId: String, displayName: String) async throws(APIError) -> PlanMember
+
+    /// Whoever added the guest, or the owner (else `403 FORBIDDEN`).
+    func renameGuest(planId: String, guestId: String, displayName: String) async throws(APIError) -> PlanMember
+
+    /// Whoever added the guest, or the owner; `409 GUEST_IN_USE` while they are in an expense.
+    func removeGuest(planId: String, guestId: String) async throws(APIError)
 }

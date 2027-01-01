@@ -10,4 +10,7 @@ public interface PlanMembershipQuery {
 
     /** Members who LEFT or were REMOVED; shown as "Former member" next to old expenses and messages. */
     Set<UUID> formerMemberIds(UUID planId);
+
+    /** Whether the person is a guest of the plan (added by name, no account: can't settle or own). */
+    boolean isGuest(UUID planId, UUID userId);
 }

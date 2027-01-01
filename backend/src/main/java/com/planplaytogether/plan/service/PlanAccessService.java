@@ -70,4 +70,9 @@ public class PlanAccessService implements PlanAccessGuard, PlanMembershipQuery {
     public Set<UUID> formerMemberIds(UUID planId) {
         return members.findUserIds(planId, EnumSet.of(MemberStatus.LEFT, MemberStatus.REMOVED));
     }
+
+    @Override
+    public boolean isGuest(UUID planId, UUID userId) {
+        return members.isGuest(planId, userId);
+    }
 }

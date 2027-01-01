@@ -46,9 +46,26 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean isHandleTakenByOther(String handle, UUID userId);
 
     @Query("""
-            select new com.planplaytogether.user.repository.UserSummaryRow(u.id, u.handle, u.displayName, u.avatarMediaId)
+            select new com.planplaytogether.user.repository.UserSummaryRow(
+                u.id, u.handle, u.displayName, u.avatarMediaId, u.kind)
             from User u where u.id in :ids""")
     List<UserSummaryRow> findSummaries(Collection<UUID> ids);
+
+    @Modifying
+    @Query(value = "INSERT INTO users (id, kind, display_name) VALUES (:id, 'GUEST', :displayName)", nativeQuery = true)
+    int insertGuest(UUID id, String displayName);
+
+    @Modifying
+    @Query(value = """
+            DELETE FROM users u WHERE u.id = ANY (:ids) AND u.kind = 'GUEST'
+              AND NOT EXISTS (SELECT 1 FROM plan_members m WHERE m.user_id = u.id)""", nativeQuery = true)
+    int deleteOrphanGuests(UUID[] ids);
+
+    /** @return 1 if renamed, 0 if there is no such guest. */
+    @Modifying
+    @Query(value = "UPDATE users SET display_name = :displayName, updated_at = now() WHERE id = :id AND kind = 'GUEST'",
+            nativeQuery = true)
+    int renameGuest(UUID id, String displayName);
 
     @Query("""
             select new com.planplaytogether.user.repository.UserProfileRow(
@@ -58,7 +75,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("""
             select new com.planplaytogether.user.repository.PublicProfileRow(
-                u.id, u.handle, u.displayName, u.avatarMediaId, u.paymentNote)
+                u.id, u.handle, u.displayName, u.avatarMediaId, u.paymentNote, u.kind)
             from User u where u.id = :id""")
     Optional<PublicProfileRow> findPublicProfileRow(UUID id);
 }

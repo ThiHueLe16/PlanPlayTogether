@@ -2,16 +2,26 @@ import SwiftUI
 
 /// A plan's settings: editing and deleting it (owner), its members, handing it over, leaving it.
 struct PlanSettingsView: View {
-    private enum Sheet: String, Identifiable {
+    private enum Sheet: Identifiable {
         case edit
         case transfer
+        case addGuest
+        case renameGuest(PlanMember)
 
-        var id: String { rawValue }
+        var id: String {
+            switch self {
+            case .edit: "edit"
+            case .transfer: "transfer"
+            case .addGuest: "add-guest"
+            case .renameGuest(let guest): "rename-\(guest.id)"
+            }
+        }
     }
 
     @State private var viewModel: PlanSettingsViewModel
     @State private var sheet: Sheet?
     @State private var memberToRemove: PlanMember?
+    @State private var guestToRemove: PlanMember?
     @State private var isConfirmingLeave = false
     @Environment(\.notificationScreens) private var notificationScreens
 
@@ -59,6 +69,10 @@ struct PlanSettingsView: View {
                 TransferOwnershipSheet(
                     planTitle: viewModel.plan.title, members: viewModel.otherMembers,
                     onConfirm: { member in Task { await viewModel.transferOwnership(to: member) } })
+            case .addGuest:
+                GuestNameSheet(guest: nil, onSave: { await viewModel.addGuest(named: $0) })
+            case .renameGuest(let guest):
+                GuestNameSheet(guest: guest, onSave: { await viewModel.rename(guest, to: $0) })
             }
         }
         .sheet(isPresented: Binding(
@@ -86,6 +100,17 @@ struct PlanSettingsView: View {
             }
         } message: { member in
             Text("\(member.user.name) loses access to \u{201C}\(viewModel.plan.title)\u{201D}: its itinerary, chat and expenses. Only an invite made after this brings them back.")
+        }
+        .confirmationDialog(
+            guestToRemove.map { "Remove \($0.user.name)?" } ?? "",
+            isPresented: Binding(get: { guestToRemove != nil }, set: { if !$0 { guestToRemove = nil } }),
+            titleVisibility: .visible, presenting: guestToRemove
+        ) { guest in
+            Button("Remove \(guest.user.name)", role: .destructive) {
+                Task { await viewModel.removeGuest(guest) }
+            }
+        } message: { guest in
+            Text("\(guest.user.name) is taken off \u{201C}\(viewModel.plan.title)\u{201D} and off every event they're going to. A guest who is in an expense can't be removed.")
         }
         .confirmationDialog(
             "Leave \u{201C}\(viewModel.plan.title)\u{201D}?", isPresented: $isConfirmingLeave, titleVisibility: .visible
@@ -133,13 +158,14 @@ struct PlanSettingsView: View {
                 ForEach(members) { member in
                     memberRow(member)
                 }
+                Button("Add guest", systemImage: "person.badge.plus") { sheet = .addGuest }
+                    .disabled(viewModel.isBusy)
+                    .accessibilityIdentifier("add-guest")
             }
         } header: {
             Text("Members (\(viewModel.plan.memberCount))")
         } footer: {
-            if viewModel.isOwner && !viewModel.otherMembers.isEmpty {
-                Text("Swipe a member to remove them.")
-            }
+            Text(membersFooter)
         }
     }
 
@@ -151,11 +177,25 @@ struct PlanSettingsView: View {
             }
         }
         .swipeActions {
-            if viewModel.isOwner && member.role != .owner {
+            if member.user.isGuest {
+                if viewModel.canManage(member) {
+                    Button("Remove", role: .destructive) { guestToRemove = member }
+                        .disabled(viewModel.isBusy)
+                    Button("Rename") { sheet = .renameGuest(member) }
+                        .disabled(viewModel.isBusy)
+                }
+            } else if viewModel.isOwner && member.role != .owner {
                 Button("Remove", role: .destructive) { memberToRemove = member }
                     .disabled(viewModel.isBusy)
             }
         }
+    }
+
+    private var membersFooter: String {
+        if viewModel.isOwner && !viewModel.otherMembers.isEmpty {
+            return String(localized: "A guest is someone who isn't in the app yet. Swipe a member to remove them, or a guest to rename or remove them.")
+        }
+        return String(localized: "A guest is someone who isn't in the app yet. Swipe a guest you added to rename or remove them.")
     }
 
     private var leaveSection: some View {
@@ -187,8 +227,9 @@ struct PlanSettingsView: View {
 
     private func isPending(for member: PlanMember) -> Bool {
         switch viewModel.pending {
-        case .remove(let userId), .transfer(let userId): userId == member.id
-        case .leave, nil: false
+        case .remove(let userId), .transfer(let userId), .renameGuest(let userId), .removeGuest(let userId):
+            userId == member.id
+        case .leave, .addGuest, nil: false
         }
     }
 }
